@@ -38,7 +38,8 @@ html.high-contrast .min-h-dvh {
 
 html.high-contrast section,
 html.high-contrast header,
-html.high-contrast nav {
+html.high-contrast nav,
+html.high-contrast button[role="checkbox"] {
   background-color: #0A0A0A !important;
   color: #FFFFFF !important;
   border-color: #FACC15 !important;
