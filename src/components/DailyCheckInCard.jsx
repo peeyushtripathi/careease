@@ -25,6 +25,7 @@ function getLast7Days(locale) {
 export default function DailyCheckInCard({
   checkInDates,
   onCheckIn,
+  onReportNotWell,
   locale,
   takenCount,
   totalMeds,
@@ -49,6 +50,13 @@ export default function DailyCheckInCard({
   }
 
   const last7Days = getLast7Days(locale);
+
+  const handleNotWellClick = () => {
+    setNeedsHelpNotice(true);
+    if (onReportNotWell) {
+      onReportNotWell();
+    }
+  };
 
   const handleShareUpdate = async () => {
     const summary = `CareEase (${todayFormatted}): ${t('checkedInToday')} (${takenCount}/${totalMeds})`;
@@ -139,7 +147,7 @@ export default function DailyCheckInCard({
           <button
             id="btn-need-help-checkin"
             type="button"
-            onClick={() => setNeedsHelpNotice((v) => !v)}
+            onClick={handleNotWellClick}
             className="w-full min-h-[58px] px-5 py-3 rounded-2xl bg-amber-50 hover:bg-amber-100 border-2 border-amber-800 text-amber-950 font-bold text-[20px] flex items-center justify-center gap-2.5 cursor-pointer"
           >
             <LifeBuoy className="w-6 h-6 shrink-0" aria-hidden="true" />

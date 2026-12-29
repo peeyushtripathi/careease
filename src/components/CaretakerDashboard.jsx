@@ -1,6 +1,8 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   AlertTriangle,
+  Bell,
+  BellRing,
   Check,
   CheckCircle2,
   Clock,
@@ -19,8 +21,12 @@ import { getTodayKey } from '../utils/chime';
 import { getCountryByCode, getPeriodTimeLabel } from '../utils/countries';
 import {
   linkElderToCaretaker,
+  loadAlertsDb,
   loadCaretakersDb,
   loadEldersDb,
+  markAlertRead,
+  markAllAlertsRead,
+  syncMissedMedicineAlertsForElders,
   unlinkElderFromCaretaker,
 } from '../utils/careStore';
 
@@ -32,18 +38,36 @@ export default function CaretakerDashboard({
 }) {
   const [eldersDb, setEldersDb] = useState(() => loadEldersDb());
   const [caretakersDb, setCaretakersDb] = useState(() => loadCaretakersDb());
+  const [alertsDb, setAlertsDb] = useState(() => loadAlertsDb());
   const [selectedElderId, setSelectedElderId] = useState('');
 
   const [showQrModal, setShowQrModal] = useState(false);
   const [qrInput, setQrInput] = useState('');
   const [qrError, setQrError] = useState('');
   const [viewingReport, setViewingReport] = useState(null);
+  const [notifPermission, setNotifPermission] = useState(() =>
+    typeof window !== 'undefined' && 'Notification' in window
+      ? Notification.permission
+      : 'unsupported'
+  );
 
   const caretakerRecord = caretakersDb[caretakerId] || {
     caretakerId,
     name: profile.name,
     monitoredElderIds: [],
   };
+
+  const monitoredIdsKey = caretakerRecord.monitoredElderIds.join(',');
+
+  useEffect(() => {
+    if (caretakerRecord.monitoredElderIds.length > 0) {
+      const updated = syncMissedMedicineAlertsForElders(
+        caretakerRecord.monitoredElderIds,
+        false
+      );
+      setAlertsDb(updated);
+    }
+  }, [monitoredIdsKey]);
 
   const monitoredElders = caretakerRecord.monitoredElderIds
     .map((id) => eldersDb[id])
@@ -52,9 +76,46 @@ export default function CaretakerDashboard({
   const activeElder =
     monitoredElders.find((e) => e.elderId === selectedElderId) || monitoredElders[0] || null;
 
+  const relevantAlerts = alertsDb.filter((a) =>
+    caretakerRecord.monitoredElderIds.includes(a.elderId)
+  );
+  const unreadAlerts = relevantAlerts.filter(
+    (a) => !a.readByCaretakerIds?.includes(caretakerId)
+  );
+
   const refreshFromStore = () => {
-    setEldersDb(loadEldersDb());
-    setCaretakersDb(loadCaretakersDb());
+    const nextElders = loadEldersDb();
+    const nextCaretakers = loadCaretakersDb();
+    setEldersDb(nextElders);
+    setCaretakersDb(nextCaretakers);
+    const ids = nextCaretakers[caretakerId]?.monitoredElderIds || [];
+    setAlertsDb(syncMissedMedicineAlertsForElders(ids, false));
+  };
+
+  const handleCheckMissedNow = () => {
+    const updated = syncMissedMedicineAlertsForElders(
+      caretakerRecord.monitoredElderIds,
+      true
+    );
+    setAlertsDb(updated);
+  };
+
+  const handleRequestBrowserNotifications = async () => {
+    if (typeof window === 'undefined' || !('Notification' in window)) return;
+    try {
+      const res = await Notification.requestPermission();
+      setNotifPermission(res);
+    } catch {
+      // Ignore
+    }
+  };
+
+  const handleMarkRead = (alertId) => {
+    setAlertsDb(markAlertRead(alertId, caretakerId));
+  };
+
+  const handleMarkAllRead = () => {
+    setAlertsDb(markAllAlertsRead(caretakerId, caretakerRecord.monitoredElderIds));
   };
 
   const handleLinkSubmit = (e) => {
@@ -152,6 +213,117 @@ export default function CaretakerDashboard({
           </section>
         ) : (
           <main className="space-y-6">
+            {/* Caregiver Notifications Panel */}
+            <section
+              id="monitor-alerts-card"
+              aria-labelledby="heading-monitor-alerts"
+              className={`border-2 rounded-3xl p-5 sm:p-6 shadow-sm ${
+                unreadAlerts.length > 0
+                  ? 'bg-amber-50 border-amber-800'
+                  : 'bg-white border-slate-900'
+              }`}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+                <div className="flex items-center gap-2.5">
+                  <BellRing
+                    className={`w-7 h-7 ${
+                      unreadAlerts.length > 0 ? 'text-red-700' : 'text-slate-800'
+                    }`}
+                    aria-hidden="true"
+                  />
+                  <h2 id="heading-monitor-alerts" className="text-[24px] font-bold text-slate-900">
+                    Notifications ({unreadAlerts.length} new)
+                  </h2>
+                </div>
+
+                {unreadAlerts.length > 0 && (
+                  <button
+                    id="btn-mark-all-alerts-read"
+                    type="button"
+                    onClick={handleMarkAllRead}
+                    className="min-h-[44px] px-3.5 rounded-xl border-2 border-slate-800 bg-white hover:bg-slate-100 text-[16px] font-bold text-slate-900 cursor-pointer"
+                  >
+                    Mark All Read
+                  </button>
+                )}
+              </div>
+
+              <div className="flex flex-wrap gap-2 mb-4">
+                <button
+                  id="btn-check-missed-doses"
+                  type="button"
+                  onClick={handleCheckMissedNow}
+                  className="min-h-[48px] px-4 rounded-xl border-2 border-slate-800 bg-white hover:bg-slate-100 text-[17px] font-bold text-slate-900 flex items-center gap-2 cursor-pointer"
+                >
+                  <Clock className="w-5 h-5 text-amber-800" aria-hidden="true" />
+                  <span>Check Missed Medicines</span>
+                </button>
+
+                {notifPermission === 'default' && (
+                  <button
+                    id="btn-enable-browser-notifs"
+                    type="button"
+                    onClick={handleRequestBrowserNotifications}
+                    className="min-h-[48px] px-4 rounded-xl border-2 border-blue-900 bg-blue-900 hover:bg-blue-950 text-[17px] font-bold text-white flex items-center gap-2 cursor-pointer"
+                  >
+                    <Bell className="w-5 h-5" aria-hidden="true" />
+                    <span>Enable Browser Alerts</span>
+                  </button>
+                )}
+              </div>
+
+              {relevantAlerts.length === 0 ? (
+                <p className="text-[19px] text-slate-800">
+                  No alerts right now. You&apos;ll be notified if an Elder misses a medicine or
+                  marks &ldquo;Not feeling well&rdquo;.
+                </p>
+              ) : (
+                <div className="space-y-2.5">
+                  {relevantAlerts.slice(0, 6).map((alert) => {
+                    const isRead = alert.readByCaretakerIds?.includes(caretakerId);
+                    const isNotWell = alert.type === 'not_feeling_well';
+                    return (
+                      <div
+                        key={alert.id}
+                        className={`p-4 rounded-2xl border-2 flex items-start justify-between gap-3 ${
+                          isRead
+                            ? 'bg-white/70 border-slate-300 text-slate-700'
+                            : isNotWell
+                              ? 'bg-red-50 border-red-800 text-slate-900'
+                              : 'bg-white border-amber-800 text-slate-900'
+                        }`}
+                      >
+                        <div className="min-w-0">
+                          <span
+                            className={`inline-block px-2.5 py-0.5 rounded-lg text-[15px] font-bold mb-1 ${
+                              isNotWell
+                                ? 'bg-red-700 text-white'
+                                : 'bg-amber-800 text-white'
+                            }`}
+                          >
+                            {isNotWell ? 'Not Feeling Well' : 'Missed Medicine'}
+                          </span>
+                          <p className="text-[19px] font-bold leading-snug">{alert.title}</p>
+                          <p className="text-[17px] mt-0.5">{alert.message}</p>
+                        </div>
+
+                        {!isRead && (
+                          <button
+                            type="button"
+                            onClick={() => handleMarkRead(alert.id)}
+                            className="min-h-[44px] px-3 rounded-xl border-2 border-slate-800 bg-white hover:bg-slate-100 text-[16px] font-bold text-slate-900 shrink-0 cursor-pointer"
+                          >
+                            Acknowledge
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
+
+            {/* Elder Switcher */}
             <section className="bg-white border-2 border-slate-900 rounded-3xl p-5 shadow-sm">
               <label
                 htmlFor="select-monitored-elder"

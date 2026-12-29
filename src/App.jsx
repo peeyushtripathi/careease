@@ -15,6 +15,7 @@ import {
   getCountryByCode,
 } from './utils/countries';
 import {
+  addCaregiverAlert,
   createElderRecord,
   generateCaretakerId,
   generateElderId,
@@ -304,6 +305,20 @@ export default function App() {
     }
   };
 
+  const handleReportNotWell = () => {
+    addCaregiverAlert({
+      elderId,
+      elderName: currentElder.name,
+      type: 'not_feeling_well',
+      title: `Not Feeling Well — ${currentElder.name}`,
+      message: `${currentElder.name} tapped "Not feeling well / Need help" and may need a call.`,
+      dedupeKey: `not-well-${elderId}-${todayKey}-${Math.floor(Date.now() / 60000)}`,
+    });
+    if (chimeEnabled) {
+      playGentleChime();
+    }
+  };
+
   const handleReadAloud = () => {
     if (!('speechSynthesis' in window)) return;
     if (speaking) {
@@ -410,6 +425,7 @@ export default function App() {
           <DailyCheckInCard
             checkInDates={checkInDates}
             onCheckIn={handleCheckIn}
+            onReportNotWell={handleReportNotWell}
             locale={langMeta.locale}
             takenCount={takenCount}
             totalMeds={medicines.length}

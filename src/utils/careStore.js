@@ -3,6 +3,7 @@ import { getTodayKey } from './chime';
 
 const ELDERS_DB_KEY = 'careease_elders_db_v1';
 const CARETAKERS_DB_KEY = 'careease_caretakers_db_v1';
+const ALERTS_DB_KEY = 'careease_alerts_db_v1';
 
 function getSeedElders() {
   const today = getTodayKey();
@@ -243,3 +244,117 @@ export function unlinkElderFromCaretaker(caretakerId, elderId) {
     saveEldersDb(eldersDb);
   }
 }
+
+export function loadAlertsDb() {
+  try {
+    const raw = localStorage.getItem(ALERTS_DB_KEY);
+    return raw ? JSON.parse(raw) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveAlertsDb(alerts) {
+  try {
+    localStorage.setItem(ALERTS_DB_KEY, JSON.stringify(alerts));
+  } catch {
+    // Ignore
+  }
+}
+
+function triggerBrowserNotification(title, body) {
+  try {
+    if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted') {
+      new Notification(title, { body });
+    }
+  } catch {
+    // Ignore
+  }
+}
+
+export function addCaregiverAlert({ elderId, elderName, type, title, message, dedupeKey }) {
+  const alerts = loadAlertsDb();
+  if (dedupeKey && alerts.some((a) => a.dedupeKey === dedupeKey)) {
+    return alerts;
+  }
+
+  const newAlert = {
+    id: `alert-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    dedupeKey: dedupeKey || null,
+    elderId,
+    elderName,
+    type,
+    title,
+    message,
+    createdAt: new Date().toISOString(),
+    readByCaretakerIds: [],
+  };
+
+  const next = [newAlert, ...alerts].slice(0, 50);
+  saveAlertsDb(next);
+  triggerBrowserNotification(title, message);
+  return next;
+}
+
+const PERIOD_CUTOFF_HOUR = {
+  morning: 10,   // Past 10:00 AM
+  afternoon: 15, // Past 3:00 PM
+  night: 22,     // Past 10:00 PM
+};
+
+export function syncMissedMedicineAlertsForElders(elderIds, forceCheckAllUnchecked = false) {
+  const eldersDb = loadEldersDb();
+  const today = getTodayKey();
+  const currentHour = new Date().getHours();
+  let alerts = loadAlertsDb();
+
+  elderIds.forEach((elderId) => {
+    const elder = eldersDb[elderId];
+    if (!elder) return;
+    const takenIds = elder.takenByDate?.[today] || [];
+    const meds = elder.medicines || DEFAULT_MEDICINES;
+
+    meds.forEach((med) => {
+      if (takenIds.includes(med.id)) return;
+      const cutoff = PERIOD_CUTOFF_HOUR[med.period] ?? 10;
+      if (forceCheckAllUnchecked || currentHour >= cutoff) {
+        const dedupeKey = `missed-${elderId}-${today}-${med.id}`;
+        if (!alerts.some((a) => a.dedupeKey === dedupeKey)) {
+          alerts = addCaregiverAlert({
+            elderId,
+            elderName: elder.name,
+            type: 'missed_medicine',
+            title: `Missed Medicine — ${elder.name}`,
+            message: `${elder.name} has not taken their ${med.period} medicine: ${med.name} (${med.dosage}).`,
+            dedupeKey,
+          });
+        }
+      }
+    });
+  });
+
+  return loadAlertsDb();
+}
+
+export function markAlertRead(alertId, caretakerId) {
+  const alerts = loadAlertsDb();
+  const next = alerts.map((a) => {
+    if (a.id !== alertId) return a;
+    if (a.readByCaretakerIds.includes(caretakerId)) return a;
+    return { ...a, readByCaretakerIds: [...a.readByCaretakerIds, caretakerId] };
+  });
+  saveAlertsDb(next);
+  return next;
+}
+
+export function markAllAlertsRead(caretakerId, elderIds) {
+  const alerts = loadAlertsDb();
+  const next = alerts.map((a) => {
+    if (!elderIds.includes(a.elderId)) return a;
+    if (a.readByCaretakerIds.includes(caretakerId)) return a;
+    return { ...a, readByCaretakerIds: [...a.readByCaretakerIds, caretakerId] };
+  });
+  saveAlertsDb(next);
+  return next;
+}
+
