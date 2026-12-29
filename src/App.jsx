@@ -5,6 +5,8 @@ import CallFamilyCard from './components/CallFamilyCard';
 import EmergencySosCard from './components/EmergencySosCard';
 import DailyCheckInCard from './components/DailyCheckInCard';
 import ReportsCard from './components/ReportsCard';
+import VitalsCard from './components/VitalsCard';
+import PinPromptModal from './components/PinPromptModal';
 import ProfileSetupScreen from './components/ProfileSetupScreen';
 import CaretakerDashboard from './components/CaretakerDashboard';
 import ElderQrModal from './components/ElderQrModal';
@@ -42,6 +44,7 @@ export default function App() {
   const [editingProfile, setEditingProfile] = useState(false);
   const [showQrModal, setShowQrModal] = useState(false);
   const [speaking, setSpeaking] = useState(false);
+  const [pendingPinAction, setPendingPinAction] = useState(null);
 
   const [chimeEnabled, setChimeEnabled] = useState(() => {
     try {
@@ -62,6 +65,14 @@ export default function App() {
     document.documentElement.dir = langMeta.dir;
     document.documentElement.lang = langMeta.code;
   }, [langMeta.code, langMeta.dir]);
+
+  useEffect(() => {
+    const onStorage = () => {
+      setEldersDb(loadEldersDb());
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, []);
 
   useEffect(() => {
     try {
@@ -203,7 +214,18 @@ export default function App() {
   const activeContacts = currentElder.contacts || country.contacts;
   const medicalId = currentElder.medicalId || DEFAULT_MEDICAL_ID;
   const reports = currentElder.reports || [];
+  const vitals = currentElder.vitals || [];
+  const nextDoctorVisit = currentElder.nextDoctorVisit || null;
+  const caregiverPin = currentElder.caregiverPin || { enabled: false, pin: '1234' };
   const takenCount = medicines.filter((m) => takenIds.includes(m.id)).length;
+
+  const requestPinCheck = (callback) => {
+    if (caregiverPin.enabled) {
+      setPendingPinAction(() => callback);
+    } else {
+      callback();
+    }
+  };
 
   const hour = new Date().getHours();
   const greetingKey = hour < 12 ? 'goodMorning' : hour < 17 ? 'goodAfternoon' : 'goodEvening';
@@ -229,17 +251,53 @@ export default function App() {
       ? takenIds.filter((item) => item !== id)
       : [...takenIds, id];
 
-    updateCurrentElder((elder) => ({
-      ...elder,
-      takenByDate: {
-        ...(elder.takenByDate || {}),
-        [todayKey]: nextTaken,
-      },
-    }));
+    updateCurrentElder((elder) => {
+      const nextMeds = (elder.medicines || DEFAULT_MEDICINES).map((m) => {
+        if (m.id !== id || typeof m.pillsRemaining !== 'number') return m;
+        const nextCount = alreadyTaken
+          ? m.pillsRemaining + 1
+          : Math.max(0, m.pillsRemaining - 1);
+        if (!alreadyTaken && nextCount <= 5) {
+          addCaregiverAlert({
+            elderId,
+            elderName: elder.name,
+            type: 'low_refill',
+            title: `Low Refill — ${elder.name}`,
+            message: `${m.name} only has ${nextCount} pills remaining.`,
+            dedupeKey: `refill-${elderId}-${todayKey}-${m.id}`,
+          });
+        }
+        return { ...m, pillsRemaining: nextCount };
+      });
+
+      return {
+        ...elder,
+        medicines: nextMeds,
+        takenByDate: {
+          ...(elder.takenByDate || {}),
+          [todayKey]: nextTaken,
+        },
+      };
+    });
   };
 
-  const handleAddMedicine = ({ name, period, dosage }) => {
-    const newMed = { id: `custom-${Date.now()}`, name, period, dosage };
+  const handleAddMedicine = ({
+    name,
+    period,
+    dosage,
+    pillColor,
+    pillShape,
+    pillsRemaining,
+  }) => {
+    const newMed = {
+      id: `custom-${Date.now()}`,
+      name,
+      period,
+      dosage,
+      pillColor: pillColor || 'white',
+      pillShape: pillShape || 'round',
+      pillsRemaining: typeof pillsRemaining === 'number' ? pillsRemaining : 30,
+    };
     updateCurrentElder((elder) => ({
       ...elder,
       medicines: [...(elder.medicines || DEFAULT_MEDICINES), newMed],
@@ -285,6 +343,13 @@ export default function App() {
     }));
   };
 
+  const handleAddVital = (newVital) => {
+    updateCurrentElder((elder) => ({
+      ...elder,
+      vitals: [newVital, ...(elder.vitals || [])].slice(0, 20),
+    }));
+  };
+
   const handleToggleChime = () => {
     setChimeEnabled((prev) => {
       const next = !prev;
@@ -317,6 +382,20 @@ export default function App() {
     if (chimeEnabled) {
       playGentleChime();
     }
+  };
+
+  const handleTriggerSosAlert = (coords) => {
+    addCaregiverAlert({
+      elderId,
+      elderName: currentElder.name,
+      type: 'sos_triggered',
+      title: `EMERGENCY SOS — ${currentElder.name}`,
+      message: `${currentElder.name} triggered Emergency SOS (${country.emergencyNumber})${
+        coords ? ` at GPS ${coords}` : ''
+      }.`,
+      locationText: coords,
+      dedupeKey: `sos-${elderId}-${Math.floor(Date.now() / 15000)}`,
+    });
   };
 
   const handleReadAloud = () => {
@@ -371,7 +450,7 @@ export default function App() {
               <button
                 id="btn-open-profile"
                 type="button"
-                onClick={() => setEditingProfile(true)}
+                onClick={() => requestPinCheck(() => setEditingProfile(true))}
                 className="min-h-[56px] px-4 py-2.5 rounded-2xl border-2 border-slate-800 bg-white hover:bg-slate-100 text-slate-900 font-bold text-[18px] flex items-center gap-2 cursor-pointer"
               >
                 <UserCog className="w-6 h-6 shrink-0" aria-hidden="true" />
@@ -410,15 +489,23 @@ export default function App() {
             chimeEnabled={chimeEnabled}
             onToggleChime={handleToggleChime}
             country={country}
+            requestPinCheck={requestPinCheck}
             t={t}
           />
 
-          <CallFamilyCard contacts={activeContacts} onSaveContacts={handleSaveContacts} t={t} />
+          <CallFamilyCard
+            contacts={activeContacts}
+            onSaveContacts={handleSaveContacts}
+            nextDoctorVisit={nextDoctorVisit}
+            requestPinCheck={requestPinCheck}
+            t={t}
+          />
 
           <EmergencySosCard
             country={country}
             medicalId={medicalId}
             onSaveMedicalId={handleSaveMedicalId}
+            onTriggerSosAlert={handleTriggerSosAlert}
             t={t}
           />
 
@@ -432,6 +519,8 @@ export default function App() {
             t={t}
           />
 
+          <VitalsCard vitals={vitals} onAddVital={handleAddVital} />
+
           <ReportsCard
             reports={reports}
             onAddReport={handleAddReport}
@@ -442,6 +531,18 @@ export default function App() {
 
       {showQrModal && (
         <ElderQrModal elder={currentElder} onClose={() => setShowQrModal(false)} />
+      )}
+
+      {pendingPinAction && (
+        <PinPromptModal
+          expectedPin={caregiverPin.pin || '1234'}
+          onSuccess={() => {
+            const action = pendingPinAction;
+            setPendingPinAction(null);
+            action();
+          }}
+          onCancel={() => setPendingPinAction(null)}
+        />
       )}
     </div>
   );

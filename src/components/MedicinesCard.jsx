@@ -21,6 +21,20 @@ const PERIOD_META = {
   night: { Icon: Moon },
 };
 
+const PILL_COLORS = {
+  white: { label: 'White', dotClass: 'bg-white border-slate-700' },
+  blue: { label: 'Blue', dotClass: 'bg-blue-600 border-blue-900' },
+  yellow: { label: 'Yellow', dotClass: 'bg-amber-400 border-amber-700' },
+  pink: { label: 'Pink', dotClass: 'bg-pink-400 border-pink-800' },
+  green: { label: 'Green', dotClass: 'bg-emerald-500 border-emerald-900' },
+};
+
+const PILL_SHAPES = {
+  round: 'Round',
+  oval: 'Oval',
+  capsule: 'Capsule',
+};
+
 export default function MedicinesCard({
   medicines,
   takenIds,
@@ -30,6 +44,7 @@ export default function MedicinesCard({
   chimeEnabled,
   onToggleChime,
   country,
+  requestPinCheck,
   t,
 }) {
   const [chimeFeedback, setChimeFeedback] = useState(false);
@@ -38,6 +53,9 @@ export default function MedicinesCard({
   const [newName, setNewName] = useState('');
   const [newPeriod, setNewPeriod] = useState('morning');
   const [newDosage, setNewDosage] = useState('1 tablet');
+  const [newColor, setNewColor] = useState('white');
+  const [newShape, setNewShape] = useState('round');
+  const [newPillsLeft, setNewPillsLeft] = useState(30);
 
   const takenCount = medicines.filter((m) => takenIds.includes(m.id)).length;
   const progressPct = medicines.length > 0 ? Math.round((takenCount / medicines.length) * 100) : 0;
@@ -49,6 +67,26 @@ export default function MedicinesCard({
     setTimeout(() => setChimeFeedback(false), 2000);
   };
 
+  const handleEditToggle = () => {
+    if (manageMode) {
+      setManageMode(false);
+      return;
+    }
+    if (requestPinCheck) {
+      requestPinCheck(() => setManageMode(true));
+    } else {
+      setManageMode(true);
+    }
+  };
+
+  const handleOpenAdd = () => {
+    if (requestPinCheck) {
+      requestPinCheck(() => setShowAddForm(true));
+    } else {
+      setShowAddForm(true);
+    }
+  };
+
   const handleSubmitAdd = (e) => {
     e.preventDefault();
     const trimmed = newName.trim();
@@ -57,10 +95,16 @@ export default function MedicinesCard({
       name: trimmed,
       period: newPeriod,
       dosage: newDosage.trim() || '1 tablet',
+      pillColor: newColor,
+      pillShape: newShape,
+      pillsRemaining: Number(newPillsLeft) || 30,
     });
     setNewName('');
     setNewDosage('1 tablet');
     setNewPeriod('morning');
+    setNewColor('white');
+    setNewShape('round');
+    setNewPillsLeft(30);
     setShowAddForm(false);
   };
 
@@ -88,7 +132,7 @@ export default function MedicinesCard({
         <button
           id="btn-manage-medicines"
           type="button"
-          onClick={() => setManageMode((v) => !v)}
+          onClick={handleEditToggle}
           className="min-h-[56px] px-4 rounded-2xl border-2 border-slate-700 bg-slate-50 hover:bg-slate-100 text-[18px] font-bold text-slate-900 cursor-pointer shrink-0"
         >
           {manageMode ? t('done') : t('edit')}
@@ -127,6 +171,10 @@ export default function MedicinesCard({
           const PeriodIcon = meta.Icon;
           const periodLabel = t(med.period);
           const timeLabel = getPeriodTimeLabel(med.period, country.hour12);
+          const colorInfo = PILL_COLORS[med.pillColor] || PILL_COLORS.white;
+          const shapeLabel = PILL_SHAPES[med.pillShape] || 'Round';
+          const remaining = typeof med.pillsRemaining === 'number' ? med.pillsRemaining : null;
+          const isLow = remaining !== null && remaining <= 5;
 
           return (
             <div key={med.id} className="flex items-stretch gap-2">
@@ -164,9 +212,24 @@ export default function MedicinesCard({
                         {t('takenBadge')}
                       </span>
                     )}
+                    {isLow && (
+                      <span className="inline-flex items-center px-2.5 py-0.5 rounded-lg bg-amber-200 border border-amber-800 text-amber-950 text-[16px] font-bold">
+                        Low: {remaining} left
+                      </span>
+                    )}
                   </div>
                   <p className="text-[22px] font-bold text-slate-900 leading-snug">{med.name}</p>
-                  <p className="text-[20px] text-slate-800">{med.dosage}</p>
+                  <div className="flex flex-wrap items-center gap-2 text-[18px] text-slate-800 mt-0.5">
+                    <span>{med.dosage}</span>
+                    <span>&bull;</span>
+                    <span className="inline-flex items-center gap-1.5 font-bold">
+                      <span
+                        className={`w-4 h-4 rounded-full border-2 inline-block ${colorInfo.dotClass}`}
+                        aria-hidden="true"
+                      />
+                      {colorInfo.label} {shapeLabel}
+                    </span>
+                  </div>
                 </div>
               </button>
 
@@ -226,17 +289,66 @@ export default function MedicinesCard({
             ))}
           </div>
 
-          <div>
-            <label htmlFor="input-med-dosage" className="block text-[18px] font-bold text-slate-900 mb-1">
-              {t('dosageNote')}
-            </label>
-            <input
-              id="input-med-dosage"
-              type="text"
-              value={newDosage}
-              onChange={(e) => setNewDosage(e.target.value)}
-              className="w-full min-h-[56px] px-4 rounded-xl border-2 border-slate-700 bg-white text-[20px] text-slate-900"
-            />
+          <div className="grid grid-cols-2 gap-2">
+            <div>
+              <label htmlFor="input-med-color" className="block text-[17px] font-bold text-slate-900 mb-1">
+                Pill Color
+              </label>
+              <select
+                id="input-med-color"
+                value={newColor}
+                onChange={(e) => setNewColor(e.target.value)}
+                className="w-full min-h-[52px] px-3 rounded-xl border-2 border-slate-700 bg-white text-[18px] font-bold text-slate-900"
+              >
+                {Object.entries(PILL_COLORS).map(([k, v]) => (
+                  <option key={k} value={k}>{v.label}</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label htmlFor="input-med-shape" className="block text-[17px] font-bold text-slate-900 mb-1">
+                Pill Shape
+              </label>
+              <select
+                id="input-med-shape"
+                value={newShape}
+                onChange={(e) => setNewShape(e.target.value)}
+                className="w-full min-h-[52px] px-3 rounded-xl border-2 border-slate-700 bg-white text-[18px] font-bold text-slate-900"
+              >
+                {Object.entries(PILL_SHAPES).map(([k, v]) => (
+                  <option key={k} value={k}>{v}</option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2">
+            <div>
+              <label htmlFor="input-med-dosage" className="block text-[17px] font-bold text-slate-900 mb-1">
+                {t('dosageNote')}
+              </label>
+              <input
+                id="input-med-dosage"
+                type="text"
+                value={newDosage}
+                onChange={(e) => setNewDosage(e.target.value)}
+                className="w-full min-h-[52px] px-3 rounded-xl border-2 border-slate-700 bg-white text-[18px] text-slate-900"
+              />
+            </div>
+            <div>
+              <label htmlFor="input-med-count" className="block text-[17px] font-bold text-slate-900 mb-1">
+                Pills Left
+              </label>
+              <input
+                id="input-med-count"
+                type="number"
+                min="1"
+                max="365"
+                value={newPillsLeft}
+                onChange={(e) => setNewPillsLeft(e.target.value)}
+                className="w-full min-h-[52px] px-3 rounded-xl border-2 border-slate-700 bg-white text-[18px] font-bold text-slate-900"
+              />
+            </div>
           </div>
 
           <div className="flex gap-3 pt-1">
@@ -261,7 +373,7 @@ export default function MedicinesCard({
         <button
           id="btn-open-add-medicine"
           type="button"
-          onClick={() => setShowAddForm(true)}
+          onClick={handleOpenAdd}
           className="mt-4 w-full min-h-[56px] px-4 py-3 rounded-2xl border-2 border-dashed border-slate-700 bg-slate-50 hover:bg-slate-100 text-slate-900 font-bold text-[20px] flex items-center justify-center gap-2 cursor-pointer"
         >
           <Plus className="w-6 h-6" aria-hidden="true" />

@@ -1,16 +1,22 @@
 import React, { useEffect, useState } from 'react';
 import {
+  Activity,
   AlertTriangle,
   Bell,
   BellRing,
+  CalendarClock,
   Check,
   CheckCircle2,
+  ClipboardList,
   Clock,
   Eye,
   FileText,
   HeartPulse,
+  Lock,
   Pill,
+  Plus,
   QrCode,
+  RefreshCw,
   ShieldCheck,
   Trash2,
   UserCog,
@@ -26,7 +32,8 @@ import {
   loadEldersDb,
   markAlertRead,
   markAllAlertsRead,
-  syncMissedMedicineAlertsForElders,
+  saveEldersDb,
+  syncSafetyAlertsForElders,
   unlinkElderFromCaretaker,
 } from '../utils/careStore';
 
@@ -45,6 +52,16 @@ export default function CaretakerDashboard({
   const [qrInput, setQrInput] = useState('');
   const [qrError, setQrError] = useState('');
   const [viewingReport, setViewingReport] = useState(null);
+
+  const [newTodoText, setNewTodoText] = useState('');
+  const [editingVisit, setEditingVisit] = useState(false);
+  const [visitDraft, setVisitDraft] = useState({
+    date: '',
+    time: '',
+    doctorName: '',
+    clinic: '',
+  });
+
   const [notifPermission, setNotifPermission] = useState(() =>
     typeof window !== 'undefined' && 'Notification' in window
       ? Notification.permission
@@ -61,7 +78,7 @@ export default function CaretakerDashboard({
 
   useEffect(() => {
     if (caretakerRecord.monitoredElderIds.length > 0) {
-      const updated = syncMissedMedicineAlertsForElders(
+      const updated = syncSafetyAlertsForElders(
         caretakerRecord.monitoredElderIds,
         false
       );
@@ -89,11 +106,21 @@ export default function CaretakerDashboard({
     setEldersDb(nextElders);
     setCaretakersDb(nextCaretakers);
     const ids = nextCaretakers[caretakerId]?.monitoredElderIds || [];
-    setAlertsDb(syncMissedMedicineAlertsForElders(ids, false));
+    setAlertsDb(syncSafetyAlertsForElders(ids, false));
   };
 
-  const handleCheckMissedNow = () => {
-    const updated = syncMissedMedicineAlertsForElders(
+  const updateActiveElder = (updater) => {
+    if (!activeElder) return;
+    const latest = loadEldersDb();
+    const current = latest[activeElder.elderId] || activeElder;
+    const updated = updater(current);
+    const nextDb = { ...latest, [activeElder.elderId]: updated };
+    saveEldersDb(nextDb);
+    setEldersDb(nextDb);
+  };
+
+  const handleRunSafetyChecks = () => {
+    const updated = syncSafetyAlertsForElders(
       caretakerRecord.monitoredElderIds,
       true
     );
@@ -111,11 +138,71 @@ export default function CaretakerDashboard({
   };
 
   const handleMarkRead = (alertId) => {
-    setAlertsDb(markAlertRead(alertId, caretakerId));
+    setAlertsDb(markAlertRead(alertId, caretakerId, profile.name));
   };
 
   const handleMarkAllRead = () => {
-    setAlertsDb(markAllAlertsRead(caretakerId, caretakerRecord.monitoredElderIds));
+    setAlertsDb(
+      markAllAlertsRead(caretakerId, caretakerRecord.monitoredElderIds, profile.name)
+    );
+  };
+
+  const handleRefillMedicine = (medId) => {
+    updateActiveElder((elder) => ({
+      ...elder,
+      medicines: (elder.medicines || []).map((m) =>
+        m.id === medId ? { ...m, pillsRemaining: (m.pillsRemaining || 0) + 30 } : m
+      ),
+    }));
+  };
+
+  const handleAddTodo = (e) => {
+    e.preventDefault();
+    const text = newTodoText.trim();
+    if (!text) return;
+    updateActiveElder((elder) => ({
+      ...elder,
+      caregiverTodos: [
+        ...(elder.caregiverTodos || []),
+        { id: `todo-${Date.now()}`, text, done: false },
+      ],
+    }));
+    setNewTodoText('');
+  };
+
+  const handleToggleTodo = (todoId) => {
+    updateActiveElder((elder) => ({
+      ...elder,
+      caregiverTodos: (elder.caregiverTodos || []).map((td) =>
+        td.id === todoId ? { ...td, done: !td.done } : td
+      ),
+    }));
+  };
+
+  const handleSaveDoctorVisit = (e) => {
+    e.preventDefault();
+    updateActiveElder((elder) => ({
+      ...elder,
+      nextDoctorVisit: visitDraft,
+    }));
+    setEditingVisit(false);
+  };
+
+  const handleTogglePinLock = () => {
+    updateActiveElder((elder) => {
+      const cur = elder.caregiverPin || { enabled: false, pin: '1234' };
+      return {
+        ...elder,
+        caregiverPin: { ...cur, enabled: !cur.enabled },
+      };
+    });
+  };
+
+  const handleDeadlineChange = (newDeadline) => {
+    updateActiveElder((elder) => ({
+      ...elder,
+      checkInDeadline: newDeadline,
+    }));
   };
 
   const handleLinkSubmit = (e) => {
@@ -159,6 +246,15 @@ export default function CaretakerDashboard({
   const takenCount = activeMeds.filter((m) => activeTakenIds.includes(m.id)).length;
   const checkedInToday = activeElder?.checkInDates?.includes(todayKey);
 
+  const getAlertStyle = (type, isRead) => {
+    if (isRead) return { card: 'bg-white/70 border-slate-300 text-slate-700', badge: 'bg-slate-600 text-white', label: 'Alert' };
+    if (type === 'sos_triggered') return { card: 'bg-red-100 border-red-900 text-red-950', badge: 'bg-red-800 text-white', label: 'EMERGENCY SOS' };
+    if (type === 'not_feeling_well') return { card: 'bg-red-50 border-red-800 text-slate-900', badge: 'bg-red-700 text-white', label: 'Not Feeling Well' };
+    if (type === 'missed_checkin') return { card: 'bg-orange-50 border-orange-800 text-slate-900', badge: 'bg-orange-800 text-white', label: 'Missed Check-in' };
+    if (type === 'low_refill') return { card: 'bg-purple-50 border-purple-800 text-slate-900', badge: 'bg-purple-900 text-white', label: 'Low Refill' };
+    return { card: 'bg-white border-amber-800 text-slate-900', badge: 'bg-amber-800 text-white', label: 'Missed Medicine' };
+  };
+
   return (
     <div dir={langMeta.dir} className="min-h-dvh bg-[#F7F5F0] text-slate-900">
       <div className="max-w-lg mx-auto px-4 py-6 sm:py-8">
@@ -167,7 +263,7 @@ export default function CaretakerDashboard({
             <div>
               <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-800 text-white text-[16px] font-bold mb-1.5">
                 <ShieldCheck className="w-4 h-4" aria-hidden="true" />
-                <span>Care Taker &bull; Read-Only Monitor</span>
+                <span>Care Taker &bull; Monitor</span>
               </span>
               <h1 className="text-[32px] font-bold tracking-tight text-slate-900 leading-tight">
                 {profile.name}
@@ -252,11 +348,11 @@ export default function CaretakerDashboard({
                 <button
                   id="btn-check-missed-doses"
                   type="button"
-                  onClick={handleCheckMissedNow}
+                  onClick={handleRunSafetyChecks}
                   className="min-h-[48px] px-4 rounded-xl border-2 border-slate-800 bg-white hover:bg-slate-100 text-[17px] font-bold text-slate-900 flex items-center gap-2 cursor-pointer"
                 >
                   <Clock className="w-5 h-5 text-amber-800" aria-hidden="true" />
-                  <span>Check Missed Medicines</span>
+                  <span>Run Safety Checks</span>
                 </button>
 
                 {notifPermission === 'default' && (
@@ -274,47 +370,46 @@ export default function CaretakerDashboard({
 
               {relevantAlerts.length === 0 ? (
                 <p className="text-[19px] text-slate-800">
-                  No alerts right now. You&apos;ll be notified if an Elder misses a medicine or
-                  marks &ldquo;Not feeling well&rdquo;.
+                  No alerts right now. You&apos;ll be notified for SOS, missed medicines, low refills,
+                  missed check-ins, or &ldquo;Not feeling well&rdquo;.
                 </p>
               ) : (
                 <div className="space-y-2.5">
-                  {relevantAlerts.slice(0, 6).map((alert) => {
+                  {relevantAlerts.slice(0, 8).map((alert) => {
                     const isRead = alert.readByCaretakerIds?.includes(caretakerId);
-                    const isNotWell = alert.type === 'not_feeling_well';
+                    const style = getAlertStyle(alert.type, isRead);
+                    const acks = alert.acknowledgedBy || [];
                     return (
                       <div
                         key={alert.id}
-                        className={`p-4 rounded-2xl border-2 flex items-start justify-between gap-3 ${
-                          isRead
-                            ? 'bg-white/70 border-slate-300 text-slate-700'
-                            : isNotWell
-                              ? 'bg-red-50 border-red-800 text-slate-900'
-                              : 'bg-white border-amber-800 text-slate-900'
-                        }`}
+                        className={`p-4 rounded-2xl border-2 flex flex-col gap-2 ${style.card}`}
                       >
-                        <div className="min-w-0">
-                          <span
-                            className={`inline-block px-2.5 py-0.5 rounded-lg text-[15px] font-bold mb-1 ${
-                              isNotWell
-                                ? 'bg-red-700 text-white'
-                                : 'bg-amber-800 text-white'
-                            }`}
-                          >
-                            {isNotWell ? 'Not Feeling Well' : 'Missed Medicine'}
-                          </span>
-                          <p className="text-[19px] font-bold leading-snug">{alert.title}</p>
-                          <p className="text-[17px] mt-0.5">{alert.message}</p>
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="min-w-0">
+                            <span
+                              className={`inline-block px-2.5 py-0.5 rounded-lg text-[15px] font-bold mb-1 ${style.badge}`}
+                            >
+                              {style.label}
+                            </span>
+                            <p className="text-[19px] font-bold leading-snug">{alert.title}</p>
+                            <p className="text-[17px] mt-0.5">{alert.message}</p>
+                          </div>
+
+                          {!isRead && (
+                            <button
+                              type="button"
+                              onClick={() => handleMarkRead(alert.id)}
+                              className="min-h-[44px] px-3 rounded-xl border-2 border-slate-800 bg-white hover:bg-slate-100 text-[16px] font-bold text-slate-900 shrink-0 cursor-pointer"
+                            >
+                              Acknowledge
+                            </button>
+                          )}
                         </div>
 
-                        {!isRead && (
-                          <button
-                            type="button"
-                            onClick={() => handleMarkRead(alert.id)}
-                            className="min-h-[44px] px-3 rounded-xl border-2 border-slate-800 bg-white hover:bg-slate-100 text-[16px] font-bold text-slate-900 shrink-0 cursor-pointer"
-                          >
-                            Acknowledge
-                          </button>
+                        {acks.length > 0 && (
+                          <p className="text-[15px] font-bold text-emerald-900">
+                            Acknowledged by {acks.map((a) => `${a.caretakerName} (${a.at})`).join(', ')}
+                          </p>
                         )}
                       </div>
                     );
@@ -364,6 +459,46 @@ export default function CaretakerDashboard({
               </div>
             </section>
 
+            {/* Elder Safety Settings (Deadline & PIN) */}
+            <section className="bg-white border-2 border-slate-900 rounded-3xl p-5 sm:p-6 shadow-sm space-y-4">
+              <h2 className="text-[22px] font-bold text-slate-900 flex items-center gap-2">
+                <Lock className="w-6 h-6 text-blue-900" aria-hidden="true" />
+                <span>Safety Settings for {activeElder.name}</span>
+              </h2>
+
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <label htmlFor="select-checkin-deadline" className="text-[18px] font-bold text-slate-900">
+                  Daily Check-in Deadline
+                </label>
+                <input
+                  id="select-checkin-deadline"
+                  type="time"
+                  value={activeElder.checkInDeadline || '11:00'}
+                  onChange={(e) => handleDeadlineChange(e.target.value)}
+                  className="min-h-[48px] px-3 rounded-xl border-2 border-slate-800 bg-slate-50 text-[18px] font-bold text-slate-900"
+                />
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <p className="text-[18px] font-bold text-slate-900">4-Digit Caregiver PIN Lock</p>
+                  <p className="text-[16px] text-slate-700">Protects Elder Edit buttons (PIN: 1234)</p>
+                </div>
+                <button
+                  id="btn-toggle-elder-pin"
+                  type="button"
+                  onClick={handleTogglePinLock}
+                  className={`min-h-[48px] px-4 rounded-xl border-2 font-bold text-[17px] cursor-pointer ${
+                    activeElder.caregiverPin?.enabled
+                      ? 'bg-blue-900 border-blue-950 text-white'
+                      : 'bg-slate-100 border-slate-800 text-slate-900'
+                  }`}
+                >
+                  {activeElder.caregiverPin?.enabled ? 'PIN: ON' : 'PIN: OFF'}
+                </button>
+              </div>
+            </section>
+
             {/* Read-Only Check-in Status */}
             <section
               id="monitor-checkin-card"
@@ -383,13 +518,14 @@ export default function CaretakerDashboard({
                 <div className="p-4 rounded-2xl bg-amber-50 border-2 border-amber-800 flex items-center gap-3 text-amber-950">
                   <Clock className="w-8 h-8 text-amber-800 shrink-0" aria-hidden="true" />
                   <p className="text-[20px] font-bold">
-                    {activeElder.name} has not checked in yet today.
+                    {activeElder.name} has not checked in yet today (Deadline:{' '}
+                    {activeElder.checkInDeadline || '11:00'}).
                   </p>
                 </div>
               )}
             </section>
 
-            {/* Read-Only Medicines */}
+            {/* Read-Only Medicines + Refill Action */}
             <section
               id="monitor-medicines-card"
               className="bg-white border-2 border-slate-900 rounded-3xl p-5 sm:p-6 shadow-sm"
@@ -410,10 +546,11 @@ export default function CaretakerDashboard({
                 {activeMeds.map((med) => {
                   const taken = activeTakenIds.includes(med.id);
                   const timeLabel = getPeriodTimeLabel(med.period, activeCountry?.hour12 ?? true);
+                  const remaining = typeof med.pillsRemaining === 'number' ? med.pillsRemaining : null;
                   return (
                     <div
                       key={med.id}
-                      className={`p-3.5 rounded-2xl border-2 flex items-center justify-between gap-3 ${
+                      className={`p-3.5 rounded-2xl border-2 flex flex-wrap items-center justify-between gap-3 ${
                         taken
                           ? 'bg-emerald-50 border-emerald-800'
                           : 'bg-slate-50 border-slate-300'
@@ -423,22 +560,198 @@ export default function CaretakerDashboard({
                         <p className="text-[19px] font-bold text-slate-900">{med.name}</p>
                         <p className="text-[17px] text-slate-700">
                           {med.period} &bull; {timeLabel} &bull; {med.dosage}
+                          {remaining !== null ? ` • ${remaining} pills left` : ''}
                         </p>
                       </div>
-                      <span
-                        className={`px-3 py-1 rounded-xl text-[17px] font-bold shrink-0 flex items-center gap-1 ${
-                          taken
-                            ? 'bg-emerald-800 text-white'
-                            : 'bg-slate-200 text-slate-800'
-                        }`}
-                      >
-                        {taken && <Check className="w-4 h-4" aria-hidden="true" />}
-                        {taken ? 'Taken' : 'Pending'}
-                      </span>
+                      <div className="flex items-center gap-2 shrink-0">
+                        {remaining !== null && remaining <= 5 && (
+                          <button
+                            type="button"
+                            onClick={() => handleRefillMedicine(med.id)}
+                            className="min-h-[44px] px-3 rounded-xl border-2 border-purple-900 bg-purple-900 text-white text-[15px] font-bold flex items-center gap-1 cursor-pointer"
+                          >
+                            <RefreshCw className="w-4 h-4" aria-hidden="true" />
+                            <span>Refill +30</span>
+                          </button>
+                        )}
+                        <span
+                          className={`px-3 py-1 rounded-xl text-[17px] font-bold flex items-center gap-1 ${
+                            taken
+                              ? 'bg-emerald-800 text-white'
+                              : 'bg-slate-200 text-slate-800'
+                          }`}
+                        >
+                          {taken && <Check className="w-4 h-4" aria-hidden="true" />}
+                          {taken ? 'Taken' : 'Pending'}
+                        </span>
+                      </div>
                     </div>
                   );
                 })}
               </div>
+            </section>
+
+            {/* Shared Caregiver To-Do & Next Doctor Visit */}
+            <section
+              id="monitor-coordination-card"
+              className="bg-white border-2 border-slate-900 rounded-3xl p-5 sm:p-6 shadow-sm space-y-5"
+            >
+              <div>
+                <div className="flex items-center justify-between gap-2 mb-3">
+                  <h2 className="text-[22px] font-bold text-slate-900 flex items-center gap-2">
+                    <CalendarClock className="w-6 h-6 text-blue-900" aria-hidden="true" />
+                    <span>Next Doctor Visit</span>
+                  </h2>
+                  <button
+                    id="btn-edit-doctor-visit"
+                    type="button"
+                    onClick={() => {
+                      setVisitDraft(
+                        activeElder.nextDoctorVisit || {
+                          date: '',
+                          time: '',
+                          doctorName: '',
+                          clinic: '',
+                        }
+                      );
+                      setEditingVisit((v) => !v);
+                    }}
+                    className="min-h-[44px] px-3.5 rounded-xl border-2 border-slate-700 bg-slate-50 text-[16px] font-bold text-slate-900 cursor-pointer"
+                  >
+                    {editingVisit ? 'Cancel' : 'Edit'}
+                  </button>
+                </div>
+
+                {editingVisit ? (
+                  <form onSubmit={handleSaveDoctorVisit} className="space-y-2.5">
+                    <div className="grid grid-cols-2 gap-2">
+                      <input
+                        type="date"
+                        required
+                        value={visitDraft.date}
+                        onChange={(e) => setVisitDraft({ ...visitDraft, date: e.target.value })}
+                        className="min-h-[48px] px-3 rounded-xl border-2 border-slate-700 bg-white text-[17px]"
+                      />
+                      <input
+                        type="time"
+                        value={visitDraft.time}
+                        onChange={(e) => setVisitDraft({ ...visitDraft, time: e.target.value })}
+                        className="min-h-[48px] px-3 rounded-xl border-2 border-slate-700 bg-white text-[17px]"
+                      />
+                    </div>
+                    <input
+                      type="text"
+                      required
+                      placeholder="Doctor Name"
+                      value={visitDraft.doctorName}
+                      onChange={(e) => setVisitDraft({ ...visitDraft, doctorName: e.target.value })}
+                      className="w-full min-h-[48px] px-3 rounded-xl border-2 border-slate-700 bg-white text-[18px]"
+                    />
+                    <input
+                      type="text"
+                      placeholder="Clinic / Hospital"
+                      value={visitDraft.clinic}
+                      onChange={(e) => setVisitDraft({ ...visitDraft, clinic: e.target.value })}
+                      className="w-full min-h-[48px] px-3 rounded-xl border-2 border-slate-700 bg-white text-[18px]"
+                    />
+                    <button
+                      type="submit"
+                      className="w-full min-h-[52px] rounded-xl bg-blue-900 text-white font-bold text-[18px] cursor-pointer"
+                    >
+                      Save Appointment
+                    </button>
+                  </form>
+                ) : activeElder.nextDoctorVisit?.date ? (
+                  <div className="p-3.5 rounded-2xl bg-blue-50 border-2 border-blue-900 text-[18px]">
+                    <p className="font-bold">
+                      {activeElder.nextDoctorVisit.date}{' '}
+                      {activeElder.nextDoctorVisit.time ? `at ${activeElder.nextDoctorVisit.time}` : ''} &mdash;{' '}
+                      {activeElder.nextDoctorVisit.doctorName}
+                    </p>
+                    {activeElder.nextDoctorVisit.clinic && (
+                      <p className="text-slate-800">{activeElder.nextDoctorVisit.clinic}</p>
+                    )}
+                  </div>
+                ) : (
+                  <p className="text-[18px] text-slate-700">No upcoming visit scheduled.</p>
+                )}
+              </div>
+
+              <div className="pt-4 border-t-2 border-slate-200">
+                <h3 className="text-[22px] font-bold text-slate-900 flex items-center gap-2 mb-3">
+                  <ClipboardList className="w-6 h-6 text-emerald-800" aria-hidden="true" />
+                  <span>Caregiver To-Do List</span>
+                </h3>
+
+                <div className="space-y-2 mb-3">
+                  {(activeElder.caregiverTodos || []).map((td) => (
+                    <button
+                      key={td.id}
+                      type="button"
+                      onClick={() => handleToggleTodo(td.id)}
+                      className={`w-full min-h-[52px] px-4 py-2.5 rounded-xl border-2 text-left flex items-center gap-3 cursor-pointer ${
+                        td.done
+                          ? 'bg-emerald-50 border-emerald-800 text-slate-600 line-through'
+                          : 'bg-slate-50 border-slate-700 text-slate-900'
+                      }`}
+                    >
+                      <span
+                        className={`w-6 h-6 rounded-md border-2 flex items-center justify-center shrink-0 ${
+                          td.done ? 'bg-emerald-800 border-emerald-900 text-white' : 'bg-white border-slate-800'
+                        }`}
+                      >
+                        {td.done && <Check className="w-4 h-4 stroke-[3]" />}
+                      </span>
+                      <span className="text-[18px] font-bold">{td.text}</span>
+                    </button>
+                  ))}
+                </div>
+
+                <form onSubmit={handleAddTodo} className="flex gap-2">
+                  <input
+                    id="input-caregiver-todo"
+                    type="text"
+                    value={newTodoText}
+                    onChange={(e) => setNewTodoText(e.target.value)}
+                    placeholder="Add caregiver task..."
+                    className="flex-1 min-h-[52px] px-4 rounded-xl border-2 border-slate-700 bg-white text-[18px]"
+                  />
+                  <button
+                    id="btn-add-caregiver-todo"
+                    type="submit"
+                    className="min-h-[52px] px-4 rounded-xl bg-emerald-800 text-white font-bold text-[18px] flex items-center gap-1 cursor-pointer"
+                  >
+                    <Plus className="w-5 h-5" aria-hidden="true" />
+                    <span>Add</span>
+                  </button>
+                </form>
+              </div>
+            </section>
+
+            {/* Read-Only Vitals History */}
+            <section
+              id="monitor-vitals-card"
+              className="bg-white border-2 border-slate-900 rounded-3xl p-5 sm:p-6 shadow-sm"
+            >
+              <div className="flex items-center gap-3 mb-3">
+                <Activity className="w-7 h-7 text-sky-900" aria-hidden="true" />
+                <h2 className="text-[24px] font-bold text-slate-900">Vitals History (Read-Only)</h2>
+              </div>
+              {!activeElder.vitals || activeElder.vitals.length === 0 ? (
+                <p className="text-[18px] text-slate-700">No vitals recorded yet.</p>
+              ) : (
+                <div className="space-y-2">
+                  {activeElder.vitals.slice(0, 5).map((v) => (
+                    <div
+                      key={v.id}
+                      className="p-3.5 rounded-2xl bg-sky-50 border-2 border-sky-900 text-[18px] font-bold text-slate-900"
+                    >
+                      {v.date} ({v.time}): BP {v.bpSystolic}/{v.bpDiastolic} mmHg &bull; Sugar{' '}
+                      {v.bloodSugar} mg/dL
+                    </div>
+                  ))}
+                </div>
+              )}
             </section>
 
             {/* Read-Only Medical ID */}

@@ -215,18 +215,27 @@ export const DEFAULT_MEDICINES = [
     period: 'morning',
     name: 'Blood Pressure Pill',
     dosage: '1 tablet with water',
+    pillColor: 'white',
+    pillShape: 'round',
+    pillsRemaining: 14,
   },
   {
     id: 'afternoon-vitd',
     period: 'afternoon',
     name: 'Vitamin D',
     dosage: '1 capsule after lunch',
+    pillColor: 'yellow',
+    pillShape: 'capsule',
+    pillsRemaining: 4,
   },
   {
     id: 'night-chol',
     period: 'night',
     name: 'Cholesterol Pill',
     dosage: '1 tablet before bed',
+    pillColor: 'blue',
+    pillShape: 'oval',
+    pillsRemaining: 20,
   },
 ];
 
@@ -255,4 +264,9 @@ export function getPeriodTimeLabel(period, hour12) {
 export function toTelHref(phoneDisplay) {
   const cleaned = String(phoneDisplay || '').replace(/[^\d+]/g, '');
   return `tel:${cleaned || '112'}`;
+}
+
+export function toWhatsAppHref(phoneDisplay) {
+  const digits = String(phoneDisplay || '').replace(/\D/g, '');
+  return `https://wa.me/${digits || '15552345678'}`;
 }

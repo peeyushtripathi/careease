@@ -1,15 +1,73 @@
-import React, { useState } from 'react';
-import { AlertTriangle, HeartPulse, PhoneCall, X } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { AlertTriangle, HeartPulse, MapPin, MessageSquareWarning, PhoneCall, X } from 'lucide-react';
 
-export default function EmergencySosCard({ country, medicalId, onSaveMedicalId, t }) {
+export default function EmergencySosCard({
+  country,
+  medicalId,
+  onSaveMedicalId,
+  onTriggerSosAlert,
+  t,
+}) {
   const [isOpen, setIsOpen] = useState(false);
   const [isEditingId, setIsEditingId] = useState(false);
   const [draftId, setDraftId] = useState(medicalId);
+  const [countdown, setCountdown] = useState(0);
+  const [sosSent, setSosSent] = useState(false);
+  const [locationText, setLocationText] = useState('');
 
-  const handleOpenModal = () => {
+  const dispatchSosWithLocation = () => {
+    setCountdown(0);
+    setSosSent(true);
+
+    if (typeof navigator !== 'undefined' && 'geolocation' in navigator) {
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          const coords = `${pos.coords.latitude.toFixed(4)}, ${pos.coords.longitude.toFixed(4)}`;
+          setLocationText(coords);
+          if (onTriggerSosAlert) onTriggerSosAlert(coords);
+        },
+        () => {
+          if (onTriggerSosAlert) onTriggerSosAlert('');
+        },
+        { timeout: 3500 }
+      );
+    } else if (onTriggerSosAlert) {
+      onTriggerSosAlert('');
+    }
+  };
+
+  useEffect(() => {
+    if (!isOpen || countdown <= 0) return undefined;
+    const timer = setTimeout(() => {
+      if (countdown === 1) {
+        dispatchSosWithLocation();
+      } else {
+        setCountdown((c) => c - 1);
+      }
+    }, 1000);
+    return () => clearTimeout(timer);
+  }, [isOpen, countdown]);
+
+  const handleTriggerSosButton = () => {
     setDraftId(medicalId);
     setIsEditingId(false);
+    setSosSent(false);
+    setLocationText('');
+    setCountdown(5);
     setIsOpen(true);
+  };
+
+  const handleOpenMedicalIdOnly = () => {
+    setDraftId(medicalId);
+    setIsEditingId(false);
+    setSosSent(false);
+    setCountdown(0);
+    setIsOpen(true);
+  };
+
+  const handleClose = () => {
+    setCountdown(0);
+    setIsOpen(false);
   };
 
   const handleSaveId = (e) => {
@@ -17,6 +75,12 @@ export default function EmergencySosCard({ country, medicalId, onSaveMedicalId, 
     onSaveMedicalId(draftId);
     setIsEditingId(false);
   };
+
+  const smsBody = encodeURIComponent(
+    `EMERGENCY SOS from ${medicalId.fullName || 'CareEase User'}. Blood Type: ${
+      medicalId.bloodType
+    }. Allergies: ${medicalId.allergies}.${locationText ? ` Location: ${locationText}` : ''}`
+  );
 
   return (
     <section
@@ -45,7 +109,7 @@ export default function EmergencySosCard({ country, medicalId, onSaveMedicalId, 
         <button
           id="btn-emergency-sos"
           type="button"
-          onClick={handleOpenModal}
+          onClick={handleTriggerSosButton}
           className="w-full min-h-[84px] px-6 py-5 rounded-2xl bg-red-700 hover:bg-red-800 active:bg-red-900 active:scale-[0.99] border-2 border-red-950 text-white font-bold text-[24px] tracking-wide flex items-center justify-center gap-3 shadow-sm transition-all duration-150 cursor-pointer"
         >
           <AlertTriangle className="w-8 h-8 shrink-0" aria-hidden="true" />
@@ -55,7 +119,7 @@ export default function EmergencySosCard({ country, medicalId, onSaveMedicalId, 
         <button
           id="btn-open-medical-id"
           type="button"
-          onClick={handleOpenModal}
+          onClick={handleOpenMedicalIdOnly}
           className="w-full min-h-[56px] px-5 py-3 rounded-2xl bg-white hover:bg-red-100/60 border-2 border-red-800 text-red-950 font-bold text-[20px] flex items-center justify-center gap-2.5 cursor-pointer"
         >
           <HeartPulse className="w-6 h-6 text-red-700 shrink-0" aria-hidden="true" />
@@ -80,12 +144,59 @@ export default function EmergencySosCard({ country, medicalId, onSaveMedicalId, 
                 id="btn-close-sos-top"
                 type="button"
                 aria-label={t('closeSafe')}
-                onClick={() => setIsOpen(false)}
+                onClick={handleClose}
                 className="min-w-[56px] min-h-[56px] rounded-2xl border-2 border-slate-900 bg-slate-100 text-slate-900 flex items-center justify-center cursor-pointer hover:bg-slate-200"
               >
                 <X className="w-7 h-7" aria-hidden="true" />
               </button>
             </div>
+
+            {countdown > 0 && (
+              <div
+                id="sos-countdown-banner"
+                className="mb-4 p-4 rounded-2xl bg-red-100 border-2 border-red-800 text-red-950 space-y-3"
+              >
+                <p className="text-[21px] font-bold">
+                  Alerting Caretakers in {countdown}s...
+                </p>
+                <div className="flex gap-2">
+                  <button
+                    id="btn-cancel-sos-countdown"
+                    type="button"
+                    onClick={() => setCountdown(0)}
+                    className="flex-1 min-h-[52px] rounded-xl bg-white border-2 border-slate-900 text-slate-900 font-bold text-[18px] cursor-pointer"
+                  >
+                    Cancel Alert
+                  </button>
+                  <button
+                    id="btn-send-sos-now"
+                    type="button"
+                    onClick={dispatchSosWithLocation}
+                    className="flex-1 min-h-[52px] rounded-xl bg-red-700 border-2 border-red-950 text-white font-bold text-[18px] cursor-pointer"
+                  >
+                    Send Now
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {sosSent && (
+              <div
+                id="sos-sent-banner"
+                role="status"
+                className="mb-4 p-4 rounded-2xl bg-emerald-50 border-2 border-emerald-800 text-emerald-950"
+              >
+                <p className="text-[20px] font-bold">
+                  SOS Alert sent to your Caretakers!
+                </p>
+                {locationText && (
+                  <p className="text-[17px] font-bold mt-1 flex items-center gap-1.5">
+                    <MapPin className="w-5 h-5" aria-hidden="true" />
+                    <span>Location shared: {locationText}</span>
+                  </p>
+                )}
+              </div>
+            )}
 
             <ol className="space-y-2.5 text-[20px] text-slate-900 font-bold mb-5 list-decimal ps-6">
               <li>{t('sosStep1')}</li>
@@ -187,6 +298,15 @@ export default function EmergencySosCard({ country, medicalId, onSaveMedicalId, 
                 <span>{t('callNumberNow', { number: country.emergencyNumber })}</span>
               </a>
 
+              <a
+                id="link-silent-sms"
+                href={`sms:${country.emergencyNumber}?body=${smsBody}`}
+                className="w-full min-h-[58px] px-5 py-3 rounded-2xl bg-amber-50 hover:bg-amber-100 border-2 border-amber-800 text-amber-950 font-bold text-[20px] flex items-center justify-center gap-2.5 no-underline"
+              >
+                <MessageSquareWarning className="w-6 h-6 shrink-0" aria-hidden="true" />
+                <span>Silent Text for Help (SMS)</span>
+              </a>
+
               {country.secondaryNumber && (
                 <a
                   id="link-call-secondary-emergency"
@@ -203,7 +323,7 @@ export default function EmergencySosCard({ country, medicalId, onSaveMedicalId, 
               <button
                 id="btn-close-sos"
                 type="button"
-                onClick={() => setIsOpen(false)}
+                onClick={handleClose}
                 className="w-full min-h-[60px] px-5 py-3 rounded-2xl bg-slate-100 hover:bg-slate-200 border-2 border-slate-900 text-slate-900 font-bold text-[20px] cursor-pointer"
               >
                 {t('closeSafe')}

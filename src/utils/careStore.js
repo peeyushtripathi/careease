@@ -13,9 +13,31 @@ function getSeedElders() {
       name: 'Margaret Johnson',
       countryCode: 'US',
       languageCode: 'en',
+      checkInDeadline: '11:00',
+      caregiverPin: { enabled: false, pin: '1234' },
       medicines: DEFAULT_MEDICINES,
       takenByDate: { [today]: ['morning-bp'] },
       checkInDates: [today],
+      vitals: [
+        {
+          id: 'vit-seed-1',
+          date: today,
+          time: '08:30',
+          bpSystolic: 124,
+          bpDiastolic: 78,
+          bloodSugar: 102,
+        },
+      ],
+      nextDoctorVisit: {
+        date: '2026-01-08',
+        time: '10:30',
+        doctorName: 'Dr. Miller',
+        clinic: 'Oakwood Senior Clinic',
+      },
+      caregiverTodos: [
+        { id: 'todo-1', text: 'Pick up Vitamin D refill', done: false },
+        { id: 'todo-2', text: 'Confirm ride for Jan 8 clinic visit', done: true },
+      ],
       medicalId: {
         fullName: 'Margaret Johnson',
         bloodType: 'O+',
@@ -50,9 +72,30 @@ function getSeedElders() {
       name: 'Rajesh Sharma',
       countryCode: 'IN',
       languageCode: 'hi',
+      checkInDeadline: '11:00',
+      caregiverPin: { enabled: false, pin: '1234' },
       medicines: DEFAULT_MEDICINES,
       takenByDate: { [today]: ['morning-bp', 'afternoon-vitd'] },
       checkInDates: [],
+      vitals: [
+        {
+          id: 'vit-seed-2',
+          date: today,
+          time: '09:00',
+          bpSystolic: 132,
+          bpDiastolic: 84,
+          bloodSugar: 112,
+        },
+      ],
+      nextDoctorVisit: {
+        date: '2026-01-12',
+        time: '11:00',
+        doctorName: 'Dr. Verma',
+        clinic: 'Apollo Care Center',
+      },
+      caregiverTodos: [
+        { id: 'todo-3', text: 'Book fasting sugar lab test', done: false },
+      ],
       medicalId: {
         fullName: 'Rajesh Sharma',
         bloodType: 'B+',
@@ -95,7 +138,7 @@ export function saveEldersDb(db) {
   try {
     localStorage.setItem(ELDERS_DB_KEY, JSON.stringify(db));
   } catch {
-    // Ignore storage quota errors
+    // Ignore
   }
 }
 
@@ -133,9 +176,14 @@ export function createElderRecord({ elderId, name, countryCode, languageCode }) 
     name: name || 'Elder',
     countryCode: countryCode || 'IN',
     languageCode: languageCode || 'en',
+    checkInDeadline: '11:00',
+    caregiverPin: { enabled: false, pin: '1234' },
     medicines: DEFAULT_MEDICINES,
     takenByDate: {},
     checkInDates: [],
+    vitals: [],
+    nextDoctorVisit: null,
+    caregiverTodos: [],
     medicalId: {
       ...DEFAULT_MEDICAL_ID,
       fullName: name || DEFAULT_MEDICAL_ID.fullName,
@@ -159,7 +207,6 @@ export function parseQrOrCodeInput(rawInput) {
   const trimmed = String(rawInput || '').trim();
   if (!trimmed) return null;
 
-  // 1. JSON payload from QR code
   if (trimmed.startsWith('{')) {
     try {
       const parsed = JSON.parse(trimmed);
@@ -171,13 +218,11 @@ export function parseQrOrCodeInput(rawInput) {
     }
   }
 
-  // 2. URL or careease://pair?elderId=...
   const match = trimmed.match(/elderId=([A-Za-z0-9-]+)/i);
   if (match) {
     return { elderId: match[1].toUpperCase(), meta: null };
   }
 
-  // 3. Direct Elder ID like ELDER-1001
   return { elderId: trimmed.toUpperCase(), meta: null };
 }
 
@@ -264,7 +309,11 @@ export function saveAlertsDb(alerts) {
 
 function triggerBrowserNotification(title, body) {
   try {
-    if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted') {
+    if (
+      typeof window !== 'undefined' &&
+      'Notification' in window &&
+      Notification.permission === 'granted'
+    ) {
       new Notification(title, { body });
     }
   } catch {
@@ -272,7 +321,15 @@ function triggerBrowserNotification(title, body) {
   }
 }
 
-export function addCaregiverAlert({ elderId, elderName, type, title, message, dedupeKey }) {
+export function addCaregiverAlert({
+  elderId,
+  elderName,
+  type,
+  title,
+  message,
+  locationText,
+  dedupeKey,
+}) {
   const alerts = loadAlertsDb();
   if (dedupeKey && alerts.some((a) => a.dedupeKey === dedupeKey)) {
     return alerts;
@@ -286,23 +343,33 @@ export function addCaregiverAlert({ elderId, elderName, type, title, message, de
     type,
     title,
     message,
+    locationText: locationText || '',
     createdAt: new Date().toISOString(),
     readByCaretakerIds: [],
+    acknowledgedBy: [],
   };
 
-  const next = [newAlert, ...alerts].slice(0, 50);
+  const next = [newAlert, ...alerts].slice(0, 60);
   saveAlertsDb(next);
   triggerBrowserNotification(title, message);
   return next;
 }
 
 const PERIOD_CUTOFF_HOUR = {
-  morning: 10,   // Past 10:00 AM
-  afternoon: 15, // Past 3:00 PM
-  night: 22,     // Past 10:00 PM
+  morning: 10,
+  afternoon: 15,
+  night: 22,
 };
 
-export function syncMissedMedicineAlertsForElders(elderIds, forceCheckAllUnchecked = false) {
+function isPastDeadlineTime(deadlineStr = '11:00') {
+  const [hStr, mStr] = String(deadlineStr).split(':');
+  const targetMins = (parseInt(hStr, 10) || 11) * 60 + (parseInt(mStr, 10) || 0);
+  const now = new Date();
+  const currentMins = now.getHours() * 60 + now.getMinutes();
+  return currentMins >= targetMins;
+}
+
+export function syncSafetyAlertsForElders(elderIds, forceCheckAll = false) {
   const eldersDb = loadEldersDb();
   const today = getTodayKey();
   const currentHour = new Date().getHours();
@@ -311,13 +378,29 @@ export function syncMissedMedicineAlertsForElders(elderIds, forceCheckAllUncheck
   elderIds.forEach((elderId) => {
     const elder = eldersDb[elderId];
     if (!elder) return;
+
     const takenIds = elder.takenByDate?.[today] || [];
     const meds = elder.medicines || DEFAULT_MEDICINES;
 
+    // 1. Missed medicines + Low refill alerts
     meds.forEach((med) => {
+      if (typeof med.pillsRemaining === 'number' && med.pillsRemaining <= 5) {
+        const refillKey = `refill-${elderId}-${today}-${med.id}`;
+        if (!alerts.some((a) => a.dedupeKey === refillKey)) {
+          alerts = addCaregiverAlert({
+            elderId,
+            elderName: elder.name,
+            type: 'low_refill',
+            title: `Low Refill — ${elder.name}`,
+            message: `${med.name} only has ${med.pillsRemaining} pills remaining.`,
+            dedupeKey: refillKey,
+          });
+        }
+      }
+
       if (takenIds.includes(med.id)) return;
       const cutoff = PERIOD_CUTOFF_HOUR[med.period] ?? 10;
-      if (forceCheckAllUnchecked || currentHour >= cutoff) {
+      if (forceCheckAll || currentHour >= cutoff) {
         const dedupeKey = `missed-${elderId}-${today}-${med.id}`;
         if (!alerts.some((a) => a.dedupeKey === dedupeKey)) {
           alerts = addCaregiverAlert({
@@ -331,30 +414,62 @@ export function syncMissedMedicineAlertsForElders(elderIds, forceCheckAllUncheck
         }
       }
     });
+
+    // 2. Missed daily check-in deadline
+    const checkedInToday = (elder.checkInDates || []).includes(today);
+    const deadline = elder.checkInDeadline || '11:00';
+    if (!checkedInToday && (forceCheckAll || isPastDeadlineTime(deadline))) {
+      const checkInKey = `missed-checkin-${elderId}-${today}`;
+      if (!alerts.some((a) => a.dedupeKey === checkInKey)) {
+        alerts = addCaregiverAlert({
+          elderId,
+          elderName: elder.name,
+          type: 'missed_checkin',
+          title: `Missed Check-in — ${elder.name}`,
+          message: `${elder.name} has not checked in by the ${deadline} daily deadline.`,
+          dedupeKey: checkInKey,
+        });
+      }
+    }
   });
 
   return loadAlertsDb();
 }
 
-export function markAlertRead(alertId, caretakerId) {
+export function markAlertRead(alertId, caretakerId, caretakerName = 'Caregiver') {
   const alerts = loadAlertsDb();
+  const timeStr = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   const next = alerts.map((a) => {
     if (a.id !== alertId) return a;
-    if (a.readByCaretakerIds.includes(caretakerId)) return a;
-    return { ...a, readByCaretakerIds: [...a.readByCaretakerIds, caretakerId] };
+    const readIds = a.readByCaretakerIds.includes(caretakerId)
+      ? a.readByCaretakerIds
+      : [...a.readByCaretakerIds, caretakerId];
+    const acks = Array.isArray(a.acknowledgedBy) ? a.acknowledgedBy : [];
+    const alreadyAcked = acks.some((x) => x.caretakerId === caretakerId);
+    const nextAcks = alreadyAcked
+      ? acks
+      : [...acks, { caretakerId, caretakerName, at: timeStr }];
+    return { ...a, readByCaretakerIds: readIds, acknowledgedBy: nextAcks };
   });
   saveAlertsDb(next);
   return next;
 }
 
-export function markAllAlertsRead(caretakerId, elderIds) {
+export function markAllAlertsRead(caretakerId, elderIds, caretakerName = 'Caregiver') {
   const alerts = loadAlertsDb();
+  const timeStr = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   const next = alerts.map((a) => {
     if (!elderIds.includes(a.elderId)) return a;
-    if (a.readByCaretakerIds.includes(caretakerId)) return a;
-    return { ...a, readByCaretakerIds: [...a.readByCaretakerIds, caretakerId] };
+    const readIds = a.readByCaretakerIds.includes(caretakerId)
+      ? a.readByCaretakerIds
+      : [...a.readByCaretakerIds, caretakerId];
+    const acks = Array.isArray(a.acknowledgedBy) ? a.acknowledgedBy : [];
+    const alreadyAcked = acks.some((x) => x.caretakerId === caretakerId);
+    const nextAcks = alreadyAcked
+      ? acks
+      : [...acks, { caretakerId, caretakerName, at: timeStr }];
+    return { ...a, readByCaretakerIds: readIds, acknowledgedBy: nextAcks };
   });
   saveAlertsDb(next);
   return next;
 }
-

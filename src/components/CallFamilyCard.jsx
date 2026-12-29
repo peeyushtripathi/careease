@@ -1,6 +1,16 @@
 import React, { useState } from 'react';
-import { Heart, Phone, Plus, Stethoscope, Trash2, UserRound, Users } from 'lucide-react';
-import { toTelHref } from '../utils/countries';
+import {
+  CalendarClock,
+  Heart,
+  MessageCircle,
+  Phone,
+  Plus,
+  Stethoscope,
+  Trash2,
+  UserRound,
+  Users,
+} from 'lucide-react';
+import { toTelHref, toWhatsAppHref } from '../utils/countries';
 
 const RELATIONSHIP_KEYS = [
   'son',
@@ -23,7 +33,13 @@ function getRoleIcon(roleKey) {
   return UserRound;
 }
 
-export default function CallFamilyCard({ contacts, onSaveContacts, t }) {
+export default function CallFamilyCard({
+  contacts,
+  onSaveContacts,
+  nextDoctorVisit,
+  requestPinCheck,
+  t,
+}) {
   const [callingContact, setCallingContact] = useState(null);
   const [isEditing, setIsEditing] = useState(false);
   const [showAddForm, setShowAddForm] = useState(false);
@@ -34,9 +50,24 @@ export default function CallFamilyCard({ contacts, onSaveContacts, t }) {
   const [newPhone, setNewPhone] = useState('');
 
   const handleOpenEdit = () => {
-    setDraftContacts(contacts);
-    setShowAddForm(false);
-    setIsEditing(true);
+    const open = () => {
+      setDraftContacts(contacts);
+      setShowAddForm(false);
+      setIsEditing(true);
+    };
+    if (requestPinCheck) {
+      requestPinCheck(open);
+    } else {
+      open();
+    }
+  };
+
+  const handleOpenAdd = () => {
+    if (requestPinCheck) {
+      requestPinCheck(() => setShowAddForm(true));
+    } else {
+      setShowAddForm(true);
+    }
   };
 
   const handleSaveEdits = (e) => {
@@ -103,6 +134,25 @@ export default function CallFamilyCard({ contacts, onSaveContacts, t }) {
           {isEditing ? t('cancel') : t('edit')}
         </button>
       </div>
+
+      {nextDoctorVisit && nextDoctorVisit.date && (
+        <div
+          id="next-doctor-visit-banner"
+          className="mb-4 p-4 rounded-2xl bg-blue-50 border-2 border-blue-900 text-slate-900 flex items-start gap-3"
+        >
+          <CalendarClock className="w-7 h-7 text-blue-900 shrink-0 mt-0.5" aria-hidden="true" />
+          <div>
+            <p className="text-[18px] font-bold text-blue-950">Next Doctor Visit</p>
+            <p className="text-[19px] font-bold">
+              {nextDoctorVisit.date} {nextDoctorVisit.time ? `at ${nextDoctorVisit.time}` : ''} &mdash;{' '}
+              {nextDoctorVisit.doctorName}
+            </p>
+            {nextDoctorVisit.clinic && (
+              <p className="text-[17px] text-slate-800">{nextDoctorVisit.clinic}</p>
+            )}
+          </div>
+        </div>
+      )}
 
       {callingContact && (
         <div
@@ -226,30 +276,41 @@ export default function CallFamilyCard({ contacts, onSaveContacts, t }) {
               const Icon = getRoleIcon(roleKey);
               const roleLabel = t(roleKey);
               return (
-                <a
-                  key={contact.id}
-                  id={`call-${contact.id}`}
-                  href={toTelHref(contact.phoneDisplay)}
-                  onClick={() => setCallingContact(contact)}
-                  className="w-full min-h-[76px] px-5 py-4 rounded-2xl border-2 border-indigo-950 bg-indigo-900 text-white hover:bg-indigo-950 transition-all duration-150 active:scale-[0.99] flex items-center justify-between gap-4 no-underline shadow-xs"
-                >
-                  <div className="flex items-center gap-4 min-w-0">
-                    <span className="w-12 h-12 rounded-xl bg-white text-indigo-950 flex items-center justify-center shrink-0">
-                      <Icon className="w-7 h-7" aria-hidden="true" />
-                    </span>
-                    <div className="min-w-0">
-                      <p className="text-[22px] font-bold leading-tight">
-                        {t('callRole', { role: roleLabel })} &mdash; {contact.name}
-                      </p>
-                      <p dir="ltr" className="text-[20px] text-indigo-100 mt-0.5 text-start">
-                        {contact.phoneDisplay}
-                      </p>
+                <div key={contact.id} className="flex items-stretch gap-2">
+                  <a
+                    id={`call-${contact.id}`}
+                    href={toTelHref(contact.phoneDisplay)}
+                    onClick={() => setCallingContact(contact)}
+                    className="flex-1 min-h-[76px] px-4 py-3.5 rounded-2xl border-2 border-indigo-950 bg-indigo-900 text-white hover:bg-indigo-950 transition-all duration-150 active:scale-[0.99] flex items-center justify-between gap-3 no-underline shadow-xs min-w-0"
+                  >
+                    <div className="flex items-center gap-3.5 min-w-0">
+                      <span className="w-11 h-11 rounded-xl bg-white text-indigo-950 flex items-center justify-center shrink-0">
+                        <Icon className="w-6 h-6" aria-hidden="true" />
+                      </span>
+                      <div className="min-w-0">
+                        <p className="text-[21px] font-bold leading-tight truncate">
+                          {t('callRole', { role: roleLabel })} &mdash; {contact.name}
+                        </p>
+                        <p dir="ltr" className="text-[18px] text-indigo-100 mt-0.5 text-start">
+                          {contact.phoneDisplay}
+                        </p>
+                      </div>
                     </div>
-                  </div>
-                  <span className="w-11 h-11 rounded-xl bg-indigo-800 border border-indigo-700 flex items-center justify-center shrink-0">
-                    <Phone className="w-6 h-6" aria-hidden="true" />
-                  </span>
-                </a>
+                    <Phone className="w-6 h-6 shrink-0" aria-hidden="true" />
+                  </a>
+
+                  <a
+                    id={`whatsapp-${contact.id}`}
+                    href={toWhatsAppHref(contact.phoneDisplay)}
+                    target="_blank"
+                    rel="noreferrer"
+                    aria-label={`WhatsApp ${contact.name}`}
+                    className="min-w-[64px] min-h-[76px] px-3 rounded-2xl border-2 border-emerald-900 bg-emerald-800 hover:bg-emerald-900 text-white flex flex-col items-center justify-center gap-1 no-underline shrink-0"
+                  >
+                    <MessageCircle className="w-6 h-6" aria-hidden="true" />
+                    <span className="text-[13px] font-bold">Video</span>
+                  </a>
+                </div>
               );
             })}
           </div>
@@ -342,7 +403,7 @@ export default function CallFamilyCard({ contacts, onSaveContacts, t }) {
             <button
               id="btn-open-add-contact"
               type="button"
-              onClick={() => setShowAddForm(true)}
+              onClick={handleOpenAdd}
               className="mt-4 w-full min-h-[56px] px-4 py-3 rounded-2xl border-2 border-dashed border-slate-700 bg-slate-50 hover:bg-slate-100 text-slate-900 font-bold text-[20px] flex items-center justify-center gap-2 cursor-pointer"
             >
               <Plus className="w-6 h-6" aria-hidden="true" />
