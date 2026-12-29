@@ -190,22 +190,20 @@ export default function App() {
     });
 
   const updateCurrentElder = (updater) => {
-    setEldersDb((prev) => {
-      const latest = loadEldersDb();
-      const base =
-        latest[elderId] ||
-        prev[elderId] ||
-        createElderRecord({
-          elderId,
-          name: profile.name,
-          countryCode: profile.countryCode,
-          languageCode: profile.languageCode,
-        });
-      const updated = updater(base);
-      const nextDb = { ...latest, [elderId]: updated };
-      saveEldersDb(nextDb);
-      return nextDb;
-    });
+    const latest = loadEldersDb();
+    const base =
+      latest[elderId] ||
+      eldersDb[elderId] ||
+      createElderRecord({
+        elderId,
+        name: profile.name,
+        countryCode: profile.countryCode,
+        languageCode: profile.languageCode,
+      });
+    const updated = updater(base);
+    const nextDb = { ...latest, [elderId]: updated };
+    saveEldersDb(nextDb);
+    setEldersDb(nextDb);
   };
 
   const medicines = currentElder.medicines || DEFAULT_MEDICINES;
