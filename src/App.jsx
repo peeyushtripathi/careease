@@ -254,10 +254,51 @@ export default function App() {
     updateCurrentElder((elder) => {
       const nextMeds = (elder.medicines || DEFAULT_MEDICINES).map((m) => {
         if (m.id !== id || typeof m.pillsRemaining !== 'number') return m;
+        const doseQty = Number(m.tabletsPerDose) || 1;
         const nextCount = alreadyTaken
-          ? m.pillsRemaining + 1
-          : Math.max(0, m.pillsRemaining - 1);
+          ? m.pillsRemaining + doseQty
+          : Math.max(0, m.pillsRemaining - doseQty);
         if (!alreadyTaken && nextCount <= 5) {
+          addCaregiverAlert({
+            elderId,
+            elderName: elder.name,
+            type: 'low_refill',
+            title: `Low Refill — ${elder.name}`,
+            message: `${m.name} only has ${nextCount} pills remaining.`,
+            dedupeKey: `refill-${elderId}-${todayKey}-${m.id}`,
+          });
+        }
+        return { ...m, pillsRemaining: nextCount };
+      });
+
+      return {
+        ...elder,
+        medicines: nextMeds,
+        takenByDate: {
+          ...(elder.takenByDate || {}),
+          [todayKey]: nextTaken,
+        },
+      };
+    });
+  };
+
+  const handleMarkPeriodTaken = (period) => {
+    const periodMeds = medicines.filter((m) => m.period === period && !takenIds.includes(m.id));
+    if (periodMeds.length === 0) return;
+
+    if (chimeEnabled) {
+      playGentleChime();
+    }
+
+    const idsToAdd = periodMeds.map((m) => m.id);
+    const nextTaken = [...takenIds, ...idsToAdd];
+
+    updateCurrentElder((elder) => {
+      const nextMeds = (elder.medicines || DEFAULT_MEDICINES).map((m) => {
+        if (!idsToAdd.includes(m.id) || typeof m.pillsRemaining !== 'number') return m;
+        const doseQty = Number(m.tabletsPerDose) || 1;
+        const nextCount = Math.max(0, m.pillsRemaining - doseQty);
+        if (nextCount <= 5) {
           addCaregiverAlert({
             elderId,
             elderName: elder.name,
@@ -283,24 +324,29 @@ export default function App() {
 
   const handleAddMedicine = ({
     name,
+    periods,
     period,
     dosage,
+    tabletsPerDose,
     pillColor,
     pillShape,
     pillsRemaining,
   }) => {
-    const newMed = {
-      id: `custom-${Date.now()}`,
+    const targetPeriods = Array.isArray(periods) && periods.length > 0 ? periods : [period || 'morning'];
+    const baseTime = Date.now();
+    const newMeds = targetPeriods.map((p, idx) => ({
+      id: `custom-${baseTime}-${idx}-${p}`,
       name,
-      period,
+      period: p,
       dosage,
+      tabletsPerDose: Number(tabletsPerDose) || 1,
       pillColor: pillColor || 'white',
       pillShape: pillShape || 'round',
       pillsRemaining: typeof pillsRemaining === 'number' ? pillsRemaining : 30,
-    };
+    }));
     updateCurrentElder((elder) => ({
       ...elder,
-      medicines: [...(elder.medicines || DEFAULT_MEDICINES), newMed],
+      medicines: [...(elder.medicines || DEFAULT_MEDICINES), ...newMeds],
     }));
   };
 
@@ -484,6 +530,7 @@ export default function App() {
             medicines={medicines}
             takenIds={takenIds}
             onToggleMedicine={handleToggleMedicine}
+            onMarkPeriodTaken={handleMarkPeriodTaken}
             onAddMedicine={handleAddMedicine}
             onRemoveMedicine={handleRemoveMedicine}
             chimeEnabled={chimeEnabled}

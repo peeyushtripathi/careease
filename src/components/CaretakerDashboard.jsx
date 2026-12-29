@@ -547,6 +547,7 @@ export default function CaretakerDashboard({
                   const taken = activeTakenIds.includes(med.id);
                   const timeLabel = getPeriodTimeLabel(med.period, activeCountry?.hour12 ?? true);
                   const remaining = typeof med.pillsRemaining === 'number' ? med.pillsRemaining : null;
+                  const doseQty = Number(med.tabletsPerDose) || 1;
                   return (
                     <div
                       key={med.id}
@@ -559,7 +560,8 @@ export default function CaretakerDashboard({
                       <div>
                         <p className="text-[19px] font-bold text-slate-900">{med.name}</p>
                         <p className="text-[17px] text-slate-700">
-                          {med.period} &bull; {timeLabel} &bull; {med.dosage}
+                          {med.period} &bull; {timeLabel} &bull; {doseQty}{' '}
+                          {doseQty === 1 ? 'tablet' : 'tablets'} {med.dosage}
                           {remaining !== null ? ` • ${remaining} pills left` : ''}
                         </p>
                       </div>
