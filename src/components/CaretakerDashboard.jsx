@@ -9,23 +9,30 @@ import {
   CheckCircle2,
   ClipboardList,
   Clock,
+  Contrast,
   Eye,
   FileText,
   HeartPulse,
   Lock,
+  MessageSquareHeart,
   Pill,
   Plus,
+  Printer,
   QrCode,
   RefreshCw,
   ShieldCheck,
   Trash2,
+  Type,
   UserCog,
   Users,
   X,
 } from 'lucide-react';
+import QrCameraScanner from './QrCameraScanner';
+import DoctorSummaryModal from './DoctorSummaryModal';
 import { getTodayKey } from '../utils/chime';
 import { getCountryByCode, getPeriodTimeLabel } from '../utils/countries';
 import {
+  broadcastCareSync,
   linkElderToCaretaker,
   loadAlertsDb,
   loadCaretakersDb,
@@ -42,6 +49,10 @@ export default function CaretakerDashboard({
   caretakerId,
   onOpenProfile,
   langMeta,
+  textBoost,
+  onToggleTextBoost,
+  highContrast,
+  onToggleHighContrast,
 }) {
   const [eldersDb, setEldersDb] = useState(() => loadEldersDb());
   const [caretakersDb, setCaretakersDb] = useState(() => loadCaretakersDb());
@@ -52,8 +63,17 @@ export default function CaretakerDashboard({
   const [qrInput, setQrInput] = useState('');
   const [qrError, setQrError] = useState('');
   const [viewingReport, setViewingReport] = useState(null);
+  const [showDoctorSummary, setShowDoctorSummary] = useState(false);
 
   const [newTodoText, setNewTodoText] = useState('');
+  const [familyNoteInput, setFamilyNoteInput] = useState('');
+  const [familyNoteSaved, setFamilyNoteSaved] = useState(false);
+
+  const [showRemoteAddMed, setShowRemoteAddMed] = useState(false);
+  const [remoteMedName, setRemoteMedName] = useState('');
+  const [remoteMedPeriod, setRemoteMedPeriod] = useState('morning');
+  const [remoteMedQty, setRemoteMedQty] = useState(1);
+
   const [editingVisit, setEditingVisit] = useState(false);
   const [visitDraft, setVisitDraft] = useState({
     date: '',
@@ -86,6 +106,23 @@ export default function CaretakerDashboard({
     }
   }, [monitoredIdsKey]);
 
+  useEffect(() => {
+    const syncAll = () => {
+      setEldersDb(loadEldersDb());
+      setAlertsDb(loadAlertsDb());
+    };
+    window.addEventListener('storage', syncAll);
+    let ch = null;
+    if (typeof BroadcastChannel !== 'undefined') {
+      ch = new BroadcastChannel('careease_sync');
+      ch.onmessage = syncAll;
+    }
+    return () => {
+      window.removeEventListener('storage', syncAll);
+      if (ch) ch.close();
+    };
+  }, []);
+
   const monitoredElders = caretakerRecord.monitoredElderIds
     .map((id) => eldersDb[id])
     .filter(Boolean);
@@ -116,6 +153,7 @@ export default function CaretakerDashboard({
     const updated = updater(current);
     const nextDb = { ...latest, [activeElder.elderId]: updated };
     saveEldersDb(nextDb);
+    broadcastCareSync();
     setEldersDb(nextDb);
   };
 
@@ -154,6 +192,52 @@ export default function CaretakerDashboard({
         m.id === medId ? { ...m, pillsRemaining: (m.pillsRemaining || 0) + 30 } : m
       ),
     }));
+  };
+
+  const handleRemoteAddMed = (e) => {
+    e.preventDefault();
+    const name = remoteMedName.trim();
+    if (!name) return;
+    const newMed = {
+      id: `care-med-${Date.now()}`,
+      name,
+      period: remoteMedPeriod,
+      tabletsPerDose: Number(remoteMedQty) || 1,
+      dosage: 'with water',
+      pillColor: 'white',
+      pillShape: 'round',
+      pillsRemaining: 30,
+    };
+    updateActiveElder((elder) => ({
+      ...elder,
+      medicines: [...(elder.medicines || []), newMed],
+    }));
+    setRemoteMedName('');
+    setShowRemoteAddMed(false);
+  };
+
+  const handleRemoteRemoveMed = (medId) => {
+    updateActiveElder((elder) => ({
+      ...elder,
+      medicines: (elder.medicines || []).filter((m) => m.id !== medId),
+    }));
+  };
+
+  const handleSaveFamilyNote = (e) => {
+    e.preventDefault();
+    const text = familyNoteInput.trim();
+    if (!text) return;
+    updateActiveElder((elder) => ({
+      ...elder,
+      familyNote: {
+        text,
+        author: profile.name,
+        updatedAt: getTodayKey(),
+      },
+    }));
+    setFamilyNoteInput('');
+    setFamilyNoteSaved(true);
+    setTimeout(() => setFamilyNoteSaved(false), 2500);
   };
 
   const handleAddTodo = (e) => {
@@ -205,10 +289,9 @@ export default function CaretakerDashboard({
     }));
   };
 
-  const handleLinkSubmit = (e) => {
-    e.preventDefault();
+  const handleLinkInput = (rawValue) => {
     setQrError('');
-    const result = linkElderToCaretaker(caretakerId, qrInput);
+    const result = linkElderToCaretaker(caretakerId, rawValue);
     if (!result.ok) {
       setQrError(result.error);
       return;
@@ -217,18 +300,6 @@ export default function CaretakerDashboard({
     setSelectedElderId(result.elder.elderId);
     setQrInput('');
     setShowQrModal(false);
-  };
-
-  const handleQuickLink = (code) => {
-    setQrError('');
-    const result = linkElderToCaretaker(caretakerId, code);
-    if (result.ok) {
-      refreshFromStore();
-      setSelectedElderId(result.elder.elderId);
-      setShowQrModal(false);
-    } else {
-      setQrError(result.error);
-    }
   };
 
   const handleUnlink = (elderId) => {
@@ -245,10 +316,12 @@ export default function CaretakerDashboard({
   const activeMeds = activeElder?.medicines || [];
   const takenCount = activeMeds.filter((m) => activeTakenIds.includes(m.id)).length;
   const checkedInToday = activeElder?.checkInDates?.includes(todayKey);
+  const vitalsList = activeElder?.vitals || [];
 
   const getAlertStyle = (type, isRead) => {
     if (isRead) return { card: 'bg-white/70 border-slate-300 text-slate-700', badge: 'bg-slate-600 text-white', label: 'Alert' };
     if (type === 'sos_triggered') return { card: 'bg-red-100 border-red-900 text-red-950', badge: 'bg-red-800 text-white', label: 'EMERGENCY SOS' };
+    if (type === 'vitals_alert') return { card: 'bg-red-100 border-red-900 text-red-950', badge: 'bg-red-800 text-white', label: 'Abnormal Vitals' };
     if (type === 'not_feeling_well') return { card: 'bg-red-50 border-red-800 text-slate-900', badge: 'bg-red-700 text-white', label: 'Not Feeling Well' };
     if (type === 'missed_checkin') return { card: 'bg-orange-50 border-orange-800 text-slate-900', badge: 'bg-orange-800 text-white', label: 'Missed Check-in' };
     if (type === 'low_refill') return { card: 'bg-purple-50 border-purple-800 text-slate-900', badge: 'bg-purple-900 text-white', label: 'Low Refill' };
@@ -279,6 +352,33 @@ export default function CaretakerDashboard({
               <UserCog className="w-6 h-6 shrink-0" aria-hidden="true" />
               <span>Profile / Mode</span>
             </button>
+          </div>
+
+          <div className="flex flex-wrap gap-2 mb-3">
+            {onToggleTextBoost && (
+              <button
+                type="button"
+                onClick={onToggleTextBoost}
+                className={`min-h-[46px] px-3.5 rounded-xl border-2 font-bold text-[16px] flex items-center gap-1.5 cursor-pointer ${
+                  textBoost ? 'bg-slate-900 text-white border-slate-950' : 'bg-white text-slate-900 border-slate-800'
+                }`}
+              >
+                <Type className="w-4 h-4" aria-hidden="true" />
+                <span>{textBoost ? 'A+ ON' : 'A+'}</span>
+              </button>
+            )}
+            {onToggleHighContrast && (
+              <button
+                type="button"
+                onClick={onToggleHighContrast}
+                className={`min-h-[46px] px-3.5 rounded-xl border-2 font-bold text-[16px] flex items-center gap-1.5 cursor-pointer ${
+                  highContrast ? 'bg-amber-400 text-black border-amber-500' : 'bg-white text-slate-900 border-slate-800'
+                }`}
+              >
+                <Contrast className="w-4 h-4" aria-hidden="true" />
+                <span>Contrast</span>
+              </button>
+            )}
           </div>
 
           <button
@@ -370,8 +470,8 @@ export default function CaretakerDashboard({
 
               {relevantAlerts.length === 0 ? (
                 <p className="text-[19px] text-slate-800">
-                  No alerts right now. You&apos;ll be notified for SOS, missed medicines, low refills,
-                  missed check-ins, or &ldquo;Not feeling well&rdquo;.
+                  No alerts right now. You&apos;ll be notified for SOS, abnormal vitals, missed
+                  medicines, low refills, missed check-ins, or &ldquo;Not feeling well&rdquo;.
                 </p>
               ) : (
                 <div className="space-y-2.5">
@@ -418,11 +518,11 @@ export default function CaretakerDashboard({
               )}
             </section>
 
-            {/* Elder Switcher */}
-            <section className="bg-white border-2 border-slate-900 rounded-3xl p-5 shadow-sm">
+            {/* Elder Switcher + Doctor Summary Export */}
+            <section className="bg-white border-2 border-slate-900 rounded-3xl p-5 shadow-sm space-y-3">
               <label
                 htmlFor="select-monitored-elder"
-                className="block text-[20px] font-bold text-slate-900 mb-2"
+                className="block text-[20px] font-bold text-slate-900"
               >
                 Monitoring Elder ({monitoredElders.length} linked)
               </label>
@@ -442,21 +542,61 @@ export default function CaretakerDashboard({
                 })}
               </select>
 
-              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-[17px] font-bold text-slate-700">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[17px] font-bold text-slate-700">
                 <span>
-                  Caregivers monitoring {activeElder.name}:{' '}
-                  {activeElder.caregiverIds ? activeElder.caregiverIds.length : 1}
+                  Caregivers: {activeElder.caregiverIds ? activeElder.caregiverIds.length : 1}
                 </span>
-                <button
-                  id="btn-unlink-elder"
-                  type="button"
-                  onClick={() => handleUnlink(activeElder.elderId)}
-                  className="min-h-[44px] px-3 rounded-xl border-2 border-red-800 bg-red-50 hover:bg-red-100 text-red-900 flex items-center gap-1.5 cursor-pointer"
-                >
-                  <Trash2 className="w-4 h-4" aria-hidden="true" />
-                  <span>Unlink</span>
-                </button>
+                <div className="flex items-center gap-2">
+                  <button
+                    id="btn-doctor-summary"
+                    type="button"
+                    onClick={() => setShowDoctorSummary(true)}
+                    className="min-h-[44px] px-3.5 rounded-xl border-2 border-blue-900 bg-blue-900 hover:bg-blue-950 text-white flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Printer className="w-4 h-4" aria-hidden="true" />
+                    <span>Doctor Summary</span>
+                  </button>
+                  <button
+                    id="btn-unlink-elder"
+                    type="button"
+                    onClick={() => handleUnlink(activeElder.elderId)}
+                    className="min-h-[44px] px-3 rounded-xl border-2 border-red-800 bg-red-50 hover:bg-red-100 text-red-900 flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Trash2 className="w-4 h-4" aria-hidden="true" />
+                    <span>Unlink</span>
+                  </button>
+                </div>
               </div>
+            </section>
+
+            {/* Message from Family Editor */}
+            <section className="bg-white border-2 border-slate-900 rounded-3xl p-5 sm:p-6 shadow-sm">
+              <h2 className="text-[22px] font-bold text-slate-900 flex items-center gap-2 mb-3">
+                <MessageSquareHeart className="w-6 h-6 text-amber-800" aria-hidden="true" />
+                <span>Send Note to {activeElder.name}&apos;s Home</span>
+              </h2>
+              {activeElder.familyNote?.text && (
+                <p className="text-[17px] text-slate-800 mb-3 bg-amber-50 border border-amber-800 rounded-xl p-3">
+                  Current note: <strong>{activeElder.familyNote.text}</strong>
+                </p>
+              )}
+              <form onSubmit={handleSaveFamilyNote} className="flex gap-2">
+                <input
+                  id="input-family-note"
+                  type="text"
+                  value={familyNoteInput}
+                  onChange={(e) => setFamilyNoteInput(e.target.value)}
+                  placeholder="e.g. Calling you at 6 PM!"
+                  className="flex-1 min-h-[52px] px-4 rounded-xl border-2 border-slate-700 bg-white text-[18px]"
+                />
+                <button
+                  id="btn-save-family-note"
+                  type="submit"
+                  className="min-h-[52px] px-4 rounded-xl bg-amber-800 hover:bg-amber-900 text-white font-bold text-[18px] cursor-pointer"
+                >
+                  {familyNoteSaved ? 'Sent!' : 'Post'}
+                </button>
+              </form>
             </section>
 
             {/* Elder Safety Settings (Deadline & PIN) */}
@@ -525,22 +665,78 @@ export default function CaretakerDashboard({
               )}
             </section>
 
-            {/* Read-Only Medicines + Refill Action */}
+            {/* Medicines + Remote Medicine Editor & Refill */}
             <section
               id="monitor-medicines-card"
               className="bg-white border-2 border-slate-900 rounded-3xl p-5 sm:p-6 shadow-sm"
             >
-              <div className="flex items-center gap-3 mb-3">
-                <Pill className="w-7 h-7 text-blue-900" aria-hidden="true" />
-                <div>
-                  <h2 className="text-[24px] font-bold text-slate-900">
-                    Today&apos;s Medicines (Read-Only)
-                  </h2>
-                  <p className="text-[19px] font-bold text-blue-900">
-                    {takenCount} of {activeMeds.length} taken
-                  </p>
+              <div className="flex items-start justify-between gap-3 mb-3">
+                <div className="flex items-center gap-3">
+                  <Pill className="w-7 h-7 text-blue-900" aria-hidden="true" />
+                  <div>
+                    <h2 className="text-[24px] font-bold text-slate-900">
+                      Today&apos;s Medicines
+                    </h2>
+                    <p className="text-[19px] font-bold text-blue-900">
+                      {takenCount} of {activeMeds.length} taken
+                    </p>
+                  </div>
                 </div>
+                <button
+                  id="btn-caretaker-add-med"
+                  type="button"
+                  onClick={() => setShowRemoteAddMed((v) => !v)}
+                  className="min-h-[46px] px-3.5 rounded-xl border-2 border-blue-900 bg-blue-50 hover:bg-blue-100 text-blue-950 font-bold text-[16px] flex items-center gap-1 cursor-pointer"
+                >
+                  <Plus className="w-4 h-4" aria-hidden="true" />
+                  <span>{showRemoteAddMed ? 'Close' : 'Add Med'}</span>
+                </button>
               </div>
+
+              {showRemoteAddMed && (
+                <form
+                  id="form-remote-add-med"
+                  onSubmit={handleRemoteAddMed}
+                  className="mb-4 p-4 rounded-2xl bg-slate-50 border-2 border-blue-900 space-y-2.5"
+                >
+                  <input
+                    id="input-remote-med-name"
+                    type="text"
+                    required
+                    value={remoteMedName}
+                    onChange={(e) => setRemoteMedName(e.target.value)}
+                    placeholder="Medicine Name (e.g. Aspirin)"
+                    className="w-full min-h-[48px] px-3 rounded-xl border-2 border-slate-700 bg-white text-[18px]"
+                  />
+                  <div className="grid grid-cols-2 gap-2">
+                    <select
+                      value={remoteMedPeriod}
+                      onChange={(e) => setRemoteMedPeriod(e.target.value)}
+                      className="min-h-[48px] px-3 rounded-xl border-2 border-slate-700 bg-white text-[18px] font-bold"
+                    >
+                      <option value="morning">Morning</option>
+                      <option value="afternoon">Afternoon</option>
+                      <option value="night">Night</option>
+                    </select>
+                    <select
+                      value={remoteMedQty}
+                      onChange={(e) => setRemoteMedQty(Number(e.target.value))}
+                      className="min-h-[48px] px-3 rounded-xl border-2 border-slate-700 bg-white text-[18px] font-bold"
+                    >
+                      <option value={1}>1 tablet</option>
+                      <option value={2}>2 tablets</option>
+                      <option value={0.5}>½ tablet</option>
+                    </select>
+                  </div>
+                  <button
+                    id="btn-save-remote-med"
+                    type="submit"
+                    className="w-full min-h-[50px] rounded-xl bg-blue-900 text-white font-bold text-[18px] cursor-pointer"
+                  >
+                    Add to {activeElder.name}&apos;s Schedule
+                  </button>
+                </form>
+              )}
 
               <div className="space-y-2.5">
                 {activeMeds.map((med) => {
@@ -586,6 +782,14 @@ export default function CaretakerDashboard({
                           {taken && <Check className="w-4 h-4" aria-hidden="true" />}
                           {taken ? 'Taken' : 'Pending'}
                         </span>
+                        <button
+                          type="button"
+                          aria-label={`Remove ${med.name}`}
+                          onClick={() => handleRemoteRemoveMed(med.id)}
+                          className="min-w-[40px] min-h-[40px] rounded-xl border border-red-800 bg-red-50 text-red-900 flex items-center justify-center cursor-pointer"
+                        >
+                          <Trash2 className="w-4 h-4" aria-hidden="true" />
+                        </button>
                       </div>
                     </div>
                   );
@@ -730,29 +934,53 @@ export default function CaretakerDashboard({
               </div>
             </section>
 
-            {/* Read-Only Vitals History */}
+            {/* Read-Only Vitals History + Trend Chart */}
             <section
               id="monitor-vitals-card"
               className="bg-white border-2 border-slate-900 rounded-3xl p-5 sm:p-6 shadow-sm"
             >
               <div className="flex items-center gap-3 mb-3">
                 <Activity className="w-7 h-7 text-sky-900" aria-hidden="true" />
-                <h2 className="text-[24px] font-bold text-slate-900">Vitals History (Read-Only)</h2>
+                <h2 className="text-[24px] font-bold text-slate-900">Vitals Trend &amp; History</h2>
               </div>
-              {!activeElder.vitals || activeElder.vitals.length === 0 ? (
+              {vitalsList.length === 0 ? (
                 <p className="text-[18px] text-slate-700">No vitals recorded yet.</p>
               ) : (
-                <div className="space-y-2">
-                  {activeElder.vitals.slice(0, 5).map((v) => (
-                    <div
-                      key={v.id}
-                      className="p-3.5 rounded-2xl bg-sky-50 border-2 border-sky-900 text-[18px] font-bold text-slate-900"
-                    >
-                      {v.date} ({v.time}): BP {v.bpSystolic}/{v.bpDiastolic} mmHg &bull; Sugar{' '}
-                      {v.bloodSugar} mg/dL
-                    </div>
-                  ))}
-                </div>
+                <>
+                  <div
+                    id="vitals-trend-chart"
+                    className="mb-4 p-3 rounded-2xl bg-slate-50 border border-slate-300 flex items-end gap-2 h-28"
+                    aria-label="Blood pressure systolic trend"
+                  >
+                    {vitalsList
+                      .slice(0, 7)
+                      .reverse()
+                      .map((v) => {
+                        const pct = Math.min(100, Math.max(20, Math.round((v.bpSystolic / 200) * 100)));
+                        const isHigh = v.bpSystolic >= 160 || v.bpDiastolic >= 100;
+                        return (
+                          <div key={v.id} className="flex-1 flex flex-col items-center justify-end h-full gap-1">
+                            <span className="text-[13px] font-bold text-slate-800">{v.bpSystolic}</span>
+                            <div
+                              className={`w-full rounded-t-lg ${isHigh ? 'bg-red-700' : 'bg-sky-800'}`}
+                              style={{ height: `${pct}%` }}
+                            />
+                          </div>
+                        );
+                      })}
+                  </div>
+                  <div className="space-y-2">
+                    {vitalsList.slice(0, 5).map((v) => (
+                      <div
+                        key={v.id}
+                        className="p-3.5 rounded-2xl bg-sky-50 border-2 border-sky-900 text-[18px] font-bold text-slate-900"
+                      >
+                        {v.date} ({v.time}): BP {v.bpSystolic}/{v.bpDiastolic} mmHg &bull; Sugar{' '}
+                        {v.bloodSugar} mg/dL
+                      </div>
+                    ))}
+                  </div>
+                </>
               )}
             </section>
 
@@ -867,12 +1095,20 @@ export default function CaretakerDashboard({
               </button>
             </div>
 
-            <form onSubmit={handleLinkSubmit} className="space-y-3 mb-5">
+            <QrCameraScanner onScanSuccess={handleLinkInput} />
+
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                handleLinkInput(qrInput);
+              }}
+              className="space-y-3 mb-5"
+            >
               <label
                 htmlFor="input-qr-code"
                 className="block text-[19px] font-bold text-slate-900"
               >
-                Paste QR Data or Enter Elder Code
+                Or Paste QR Data / Enter Elder Code
               </label>
               <input
                 id="input-qr-code"
@@ -905,7 +1141,7 @@ export default function CaretakerDashboard({
               <button
                 id="btn-demo-link-1001"
                 type="button"
-                onClick={() => handleQuickLink('ELDER-1001')}
+                onClick={() => handleLinkInput('ELDER-1001')}
                 className="w-full min-h-[56px] px-4 rounded-xl border-2 border-slate-800 bg-slate-50 hover:bg-slate-100 text-slate-900 font-bold text-[18px] text-left cursor-pointer"
               >
                 🇺🇸 Link Margaret Johnson (ELDER-1001)
@@ -913,7 +1149,7 @@ export default function CaretakerDashboard({
               <button
                 id="btn-demo-link-1002"
                 type="button"
-                onClick={() => handleQuickLink('ELDER-1002')}
+                onClick={() => handleLinkInput('ELDER-1002')}
                 className="w-full min-h-[56px] px-4 rounded-xl border-2 border-slate-800 bg-slate-50 hover:bg-slate-100 text-slate-900 font-bold text-[18px] text-left cursor-pointer"
               >
                 🇮🇳 Link Rajesh Sharma (ELDER-1002)
@@ -921,6 +1157,14 @@ export default function CaretakerDashboard({
             </div>
           </div>
         </div>
+      )}
+
+      {showDoctorSummary && activeElder && (
+        <DoctorSummaryModal
+          elder={activeElder}
+          country={activeCountry}
+          onClose={() => setShowDoctorSummary(false)}
+        />
       )}
 
       {/* Report Viewer Modal */}

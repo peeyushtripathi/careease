@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { Eye, FileText, Plus, Trash2, Upload, X } from 'lucide-react';
 import { getTodayKey } from '../utils/chime';
 
-export default function ReportsCard({ reports, onAddReport, onRemoveReport }) {
+export default function ReportsCard({ reports, onAddReport, onRemoveReport, t }) {
   const [showAddForm, setShowAddForm] = useState(false);
   const [manageMode, setManageMode] = useState(false);
   const [viewingReport, setViewingReport] = useState(null);
@@ -68,10 +68,10 @@ export default function ReportsCard({ reports, onAddReport, onRemoveReport }) {
           </div>
           <div>
             <h2 id="heading-medical-reports" className="text-[26px] font-bold text-slate-900 leading-tight">
-              Reports &amp; Prescriptions
+              {t ? t('reportsTitle') : 'Reports & Prescriptions'}
             </h2>
             <p className="text-[20px] text-slate-800">
-              Saved here &amp; shared with your Caretakers
+              {t ? t('reportsSubtitle') : 'Saved here & shared with your Caretakers'}
             </p>
           </div>
         </div>

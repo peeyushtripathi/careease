@@ -38,6 +38,11 @@ function getSeedElders() {
         { id: 'todo-1', text: 'Pick up Vitamin D refill', done: false },
         { id: 'todo-2', text: 'Confirm ride for Jan 8 clinic visit', done: true },
       ],
+      familyNote: {
+        text: 'Love you Mom! Calling you at 6 PM tonight.',
+        author: 'Sarah',
+        updatedAt: today,
+      },
       medicalId: {
         fullName: 'Margaret Johnson',
         bloodType: 'O+',
@@ -454,6 +459,48 @@ export function markAlertRead(alertId, caretakerId, caretakerName = 'Caregiver')
   saveAlertsDb(next);
   return next;
 }
+
+export function checkVitalsThresholdAlert(elder, vital) {
+  if (!elder || !vital) return;
+  const sys = Number(vital.bpSystolic);
+  const dia = Number(vital.bpDiastolic);
+  const sugar = Number(vital.bloodSugar);
+
+  if (sys >= 160 || dia >= 100) {
+    addCaregiverAlert({
+      elderId: elder.elderId,
+      elderName: elder.name,
+      type: 'vitals_alert',
+      title: `High Blood Pressure — ${elder.name}`,
+      message: `${elder.name} logged BP ${sys}/${dia} mmHg (above 160/100 threshold).`,
+      dedupeKey: `vitals-bp-${elder.elderId}-${vital.id}`,
+    });
+  }
+
+  if (sugar > 0 && (sugar < 70 || sugar > 250)) {
+    addCaregiverAlert({
+      elderId: elder.elderId,
+      elderName: elder.name,
+      type: 'vitals_alert',
+      title: `Blood Sugar Alert — ${elder.name}`,
+      message: `${elder.name} logged Blood Sugar ${sugar} mg/dL (outside 70–250 range).`,
+      dedupeKey: `vitals-sugar-${elder.elderId}-${vital.id}`,
+    });
+  }
+}
+
+export function broadcastCareSync() {
+  try {
+    if (typeof BroadcastChannel !== 'undefined') {
+      const ch = new BroadcastChannel('careease_sync');
+      ch.postMessage({ type: 'sync', at: Date.now() });
+      ch.close();
+    }
+  } catch {
+    // Ignore
+  }
+}
+
 
 export function markAllAlertsRead(caretakerId, elderIds, caretakerName = 'Caregiver') {
   const alerts = loadAlertsDb();

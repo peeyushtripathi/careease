@@ -51,6 +51,7 @@ export default function MedicinesCard({
   t,
 }) {
   const [chimeFeedback, setChimeFeedback] = useState(false);
+  const [snoozedUntil, setSnoozedUntil] = useState('');
   const [showAddForm, setShowAddForm] = useState(false);
   const [manageMode, setManageMode] = useState(false);
   const [newName, setNewName] = useState('');
@@ -69,6 +70,15 @@ export default function MedicinesCard({
     playGentleChime();
     setChimeFeedback(true);
     setTimeout(() => setChimeFeedback(false), 2000);
+  };
+
+  const handleSnooze15 = () => {
+    const target = new Date(Date.now() + 15 * 60 * 1000);
+    const label = target.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    setSnoozedUntil(label);
+    setTimeout(() => {
+      if (chimeEnabled) playGentleChime();
+    }, 15 * 60 * 1000);
   };
 
   const handleEditToggle = () => {
@@ -486,6 +496,17 @@ export default function MedicinesCard({
           <Volume2 className="w-6 h-6 shrink-0" aria-hidden="true" />
           <span>{chimeFeedback ? t('playing') : t('testChime')}</span>
         </button>
+
+        {!allDone && (
+          <button
+            id="btn-snooze-15"
+            type="button"
+            onClick={handleSnooze15}
+            className="min-h-[60px] px-4 py-3 rounded-2xl border-2 border-amber-800 bg-amber-50 hover:bg-amber-100 text-amber-950 font-bold text-[19px] flex items-center justify-center cursor-pointer"
+          >
+            <span>{snoozedUntil ? `Snoozed → ${snoozedUntil}` : t('snooze15')}</span>
+          </button>
+        )}
       </div>
     </section>
   );

@@ -83,6 +83,23 @@ const EN = {
   shareUpdate: 'Share Update with Family',
   copiedMsg: 'Update copied! Ready to paste in a message.',
   last7Days: 'Last 7 Days',
+  vitalsTitle: 'Vitals Log',
+  vitalsSubtitle: 'Record Blood Pressure & Sugar',
+  bpTop: 'BP Top (Systolic)',
+  bpBottom: 'BP Bottom (Diastolic)',
+  bloodSugar: 'Blood Sugar (mg/dL)',
+  saveVitals: 'Save Vitals Reading',
+  reportsTitle: 'Reports & Prescriptions',
+  reportsSubtitle: 'Saved here & shared with your Caretakers',
+  addReport: 'Add Report or Prescription',
+  familyNoteTitle: 'Message from Family',
+  speakBtn: 'Speak',
+  snooze15: 'Snooze 15m',
+  navMeds: 'Meds',
+  navCall: 'Call',
+  navSos: 'SOS',
+  navCheckin: 'Check-in',
+  navVitals: 'Vitals',
 };
 
 export const TRANSLATIONS = {

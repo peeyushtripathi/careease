@@ -1,29 +1,36 @@
 import React, { useState } from 'react';
-import { Activity, CheckCircle2 } from 'lucide-react';
+import { Activity, AlertTriangle, CheckCircle2 } from 'lucide-react';
 import { getTodayKey } from '../utils/chime';
 
-export default function VitalsCard({ vitals, onAddVital }) {
+export default function VitalsCard({ vitals, onAddVital, t }) {
   const [bpSystolic, setBpSystolic] = useState(120);
   const [bpDiastolic, setBpDiastolic] = useState(80);
   const [bloodSugar, setBloodSugar] = useState(105);
   const [savedBanner, setSavedBanner] = useState(false);
+  const [thresholdWarning, setThresholdWarning] = useState(false);
 
   const latest = vitals && vitals.length > 0 ? vitals[0] : null;
 
   const handleSave = (e) => {
     e.preventDefault();
+    const sys = Number(bpSystolic) || 120;
+    const dia = Number(bpDiastolic) || 80;
+    const sugar = Number(bloodSugar) || 105;
     const now = new Date();
     const time = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+
+    const isAbnormal = sys >= 160 || dia >= 100 || sugar < 70 || sugar > 250;
     onAddVital({
       id: `vit-${Date.now()}`,
       date: getTodayKey(),
       time,
-      bpSystolic: Number(bpSystolic) || 120,
-      bpDiastolic: Number(bpDiastolic) || 80,
-      bloodSugar: Number(bloodSugar) || 105,
+      bpSystolic: sys,
+      bpDiastolic: dia,
+      bloodSugar: sugar,
     });
     setSavedBanner(true);
-    setTimeout(() => setSavedBanner(false), 3000);
+    setThresholdWarning(isAbnormal);
+    setTimeout(() => setSavedBanner(false), 3500);
   };
 
   return (
@@ -38,9 +45,11 @@ export default function VitalsCard({ vitals, onAddVital }) {
         </div>
         <div>
           <h2 id="heading-vitals" className="text-[26px] font-bold text-slate-900 leading-tight">
-            Vitals Log
+            {t ? t('vitalsTitle') : 'Vitals Log'}
           </h2>
-          <p className="text-[20px] text-slate-800">Record Blood Pressure &amp; Sugar</p>
+          <p className="text-[20px] text-slate-800">
+            {t ? t('vitalsSubtitle') : 'Record Blood Pressure & Sugar'}
+          </p>
         </div>
       </div>
 
@@ -59,10 +68,22 @@ export default function VitalsCard({ vitals, onAddVital }) {
         <div
           id="vitals-saved-banner"
           role="status"
-          className="mb-4 p-3.5 rounded-2xl bg-emerald-50 border-2 border-emerald-800 text-emerald-950 flex items-center gap-2.5 font-bold text-[19px]"
+          className={`mb-4 p-3.5 rounded-2xl border-2 flex items-center gap-2.5 font-bold text-[19px] ${
+            thresholdWarning
+              ? 'bg-red-50 border-red-800 text-red-950'
+              : 'bg-emerald-50 border-emerald-800 text-emerald-950'
+          }`}
         >
-          <CheckCircle2 className="w-6 h-6 text-emerald-800 shrink-0" aria-hidden="true" />
-          <span>Vitals saved and shared with your Caretakers!</span>
+          {thresholdWarning ? (
+            <AlertTriangle className="w-6 h-6 text-red-700 shrink-0" aria-hidden="true" />
+          ) : (
+            <CheckCircle2 className="w-6 h-6 text-emerald-800 shrink-0" aria-hidden="true" />
+          )}
+          <span>
+            {thresholdWarning
+              ? 'Reading is outside normal range — Caretakers alerted!'
+              : 'Vitals saved and shared with your Caretakers!'}
+          </span>
         </div>
       )}
 
@@ -70,7 +91,7 @@ export default function VitalsCard({ vitals, onAddVital }) {
         <div className="grid grid-cols-2 gap-3">
           <div>
             <label htmlFor="input-bp-sys" className="block text-[18px] font-bold text-slate-900 mb-1">
-              BP Top (Systolic)
+              {t ? t('bpTop') : 'BP Top (Systolic)'}
             </label>
             <input
               id="input-bp-sys"
@@ -84,7 +105,7 @@ export default function VitalsCard({ vitals, onAddVital }) {
           </div>
           <div>
             <label htmlFor="input-bp-dia" className="block text-[18px] font-bold text-slate-900 mb-1">
-              BP Bottom (Diastolic)
+              {t ? t('bpBottom') : 'BP Bottom (Diastolic)'}
             </label>
             <input
               id="input-bp-dia"
@@ -100,7 +121,7 @@ export default function VitalsCard({ vitals, onAddVital }) {
 
         <div>
           <label htmlFor="input-blood-sugar" className="block text-[18px] font-bold text-slate-900 mb-1">
-            Blood Sugar (mg/dL)
+            {t ? t('bloodSugar') : 'Blood Sugar (mg/dL)'}
           </label>
           <input
             id="input-blood-sugar"
@@ -118,7 +139,7 @@ export default function VitalsCard({ vitals, onAddVital }) {
           type="submit"
           className="w-full min-h-[60px] px-5 py-3 rounded-2xl bg-sky-900 hover:bg-sky-950 border-2 border-sky-950 text-white font-bold text-[20px] cursor-pointer"
         >
-          Save Vitals Reading
+          {t ? t('saveVitals') : 'Save Vitals Reading'}
         </button>
       </form>
     </section>

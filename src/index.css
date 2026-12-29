@@ -10,6 +10,10 @@
     -webkit-tap-highlight-color: transparent;
   }
 
+  html.text-boost {
+    font-size: 23px;
+  }
+
   body {
     margin: 0;
     background-color: #FAF9F6;
@@ -19,8 +23,55 @@
 
   button:focus-visible,
   a:focus-visible,
-  input:focus-visible {
+  input:focus-visible,
+  select:focus-visible {
     outline: 4px solid #1D4ED8;
     outline-offset: 3px;
+  }
+}
+
+html.high-contrast body,
+html.high-contrast .min-h-dvh {
+  background-color: #000000 !important;
+  color: #FFFFFF !important;
+}
+
+html.high-contrast section,
+html.high-contrast header,
+html.high-contrast nav {
+  background-color: #0A0A0A !important;
+  color: #FFFFFF !important;
+  border-color: #FACC15 !important;
+}
+
+html.high-contrast h1,
+html.high-contrast h2,
+html.high-contrast h3,
+html.high-contrast p,
+html.high-contrast label,
+html.high-contrast dt,
+html.high-contrast dd {
+  color: #FFFFFF !important;
+}
+
+@media print {
+  body * {
+    visibility: hidden;
+  }
+  #doctor-summary-printable,
+  #doctor-summary-printable * {
+    visibility: visible;
+  }
+  #doctor-summary-printable {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    background: #FFFFFF !important;
+    color: #000000 !important;
+    border: none !important;
+    box-shadow: none !important;
+  }
+  .no-print {
+    display: none !important;
   }
 }
